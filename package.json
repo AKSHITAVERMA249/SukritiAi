@@ -13,6 +13,7 @@
     "e2e": "echo \"Playwright e2e will be added in M3/M8\"",
     "db:check-rls": "node scripts/check-rls.mjs",
     "demo:seed": "node scripts/demo-seed.mjs",
+    "smoke:live": "echo \"Opt-in: set ADAPTER_*=live and provider keys in .env, then run curl http://127.0.0.1:8000/health\"",
     "agents:test": "cd services/agents && uv run pytest && uv run ruff check . && uv run mypy ."
   },
   "devDependencies": {

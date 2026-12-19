@@ -1,0 +1,179 @@
+"""M6A offline contract tests for env-selected live adapters and delivery webhook."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+
+import httpx
+from fastapi.testclient import TestClient
+
+from smriti_agents.adapters.factory import (
+    build_llm_adapter,
+    build_messaging_adapter,
+    build_push_adapter,
+    build_stt_tts_adapter,
+    build_vision_adapter,
+)
+from smriti_agents.adapters.interfaces import LLMRequest, OutboundMessage, PushPayload
+from smriti_agents.adapters.live import (
+    AdapterError,
+    LiveLLMAdapter,
+    LiveMessagingAdapter,
+    LivePushAdapter,
+    LiveSttTtsAdapter,
+    LiveVisionAdapter,
+)
+from smriti_agents.adapters.mocks import MockLLMAdapter
+from smriti_agents.clock import FakeClock
+from smriti_agents.config import Settings
+from smriti_agents.main import create_app
+
+
+def _settings(**overrides: object) -> Settings:
+    return Settings(
+        llm_api_key="test-llm",
+        vision_api_key="test-vis",
+        sarvam_api_key="test-sarvam",
+        whatsapp_api_token="test-wa",
+        whatsapp_phone_number_id="12345",
+        sms_api_url="https://sms.test/send",
+        sms_api_key="test-sms",
+        voice_call_api_url="https://call.test/send",
+        voice_call_api_key="test-call",
+        fcm_server_key="test-fcm",
+        **overrides,  # type: ignore[arg-type]
+    )
+
+
+def test_env_factory_swaps_mock_and_live() -> None:
+    assert isinstance(build_llm_adapter(Settings(adapter_llm="mock")), MockLLMAdapter)
+    assert isinstance(build_llm_adapter(_settings(adapter_llm="live")), LiveLLMAdapter)
+    assert isinstance(build_vision_adapter(_settings(adapter_vision="live")), LiveVisionAdapter)
+    assert isinstance(build_stt_tts_adapter(_settings(adapter_stt_tts="live")), LiveSttTtsAdapter)
+    assert isinstance(
+        build_messaging_adapter(_settings(adapter_messaging="live")), LiveMessagingAdapter
+    )
+    assert isinstance(build_push_adapter(_settings(adapter_push="live")), LivePushAdapter)
+
+
+def test_live_adapters_contract_and_retry() -> None:
+    attempts = {"llm": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "chat/completions" in str(request.url):
+            body = json.loads(request.content.decode())
+            if body.get("response_format"):
+                payload = {
+                    "identity": {"result": "match", "similarity": 0.82, "liveness": True},
+                    "medicine_match": {"medicine_id": "m1", "confidence": 0.91},
+                    "dose_count": {"observed": 1, "expected": 1, "confidence": 0.9},
+                    "ingestion_observed": {"value": True, "confidence": 0.85},
+                    "overall_confidence": 0.88,
+                    "decision": "verified",
+                    "reasons": ["fixture"],
+                }
+                return httpx.Response(
+                    200, json={"choices": [{"message": {"content": json.dumps(payload)}}]}
+                )
+            attempts["llm"] += 1
+            if attempts["llm"] == 1:
+                return httpx.Response(503, json={"error": "retry me"})
+            return httpx.Response(
+                200, json={"choices": [{"message": {"content": "Namaste ji"}}]}
+            )
+        if "speech-to-text" in str(request.url):
+            return httpx.Response(200, json={"transcript": "Maine dawai le li"})
+        if "text-to-speech" in str(request.url):
+            return httpx.Response(200, json={"audio": "BASE64AUDIO"})
+        if "graph.facebook.com" in str(request.url):
+            assert request.headers["Idempotency-Key"] == "wa-1"
+            return httpx.Response(200, json={"id": "wamid.123"})
+        if "fcm.googleapis.com" in str(request.url):
+            assert request.headers["Idempotency-Key"] == "p-1"
+            return httpx.Response(200, json={"message_id": "fcm.123"})
+        return httpx.Response(404)
+
+    async def run() -> None:
+        s = _settings()
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            llm_res = await LiveLLMAdapter(s, client).generate(
+                LLMRequest(system_prompt="s", user_message="hi", locale="hi")
+            )
+            assert llm_res.mock is False
+            assert attempts["llm"] == 2
+
+            vis_res = await LiveVisionAdapter(s, client).verify_medicine("m1", 1, [], [])
+            assert vis_res.decision == "verified"
+
+            stt = LiveSttTtsAdapter(s, client)
+            assert await stt.transcribe(b"abc", "hi") == "Maine dawai le li"
+            assert await stt.synthesize("hi", "hi") == b"BASE64AUDIO"
+
+            receipt = await LiveMessagingAdapter(s, client).send(
+                OutboundMessage(
+                    channel="whatsapp",
+                    to="+919999999999",
+                    template_id="alert_s3",
+                    body="Alert",
+                    severity="S3",
+                    idempotency_key="wa-1",
+                )
+            )
+            assert receipt.message_id == "wamid.123"
+
+            push_res = await LivePushAdapter(s, client).send(
+                PushPayload(
+                    target_user_id="tok",
+                    title="t",
+                    body="b",
+                    severity="S4",
+                    idempotency_key="p-1",
+                )
+            )
+            assert push_res["push_id"] == "fcm.123"
+
+    asyncio.run(run())
+
+
+def test_missing_api_key_raises_mapped_error() -> None:
+    async def run() -> None:
+        try:
+            await LiveLLMAdapter(Settings(llm_api_key="")).generate(
+                LLMRequest(system_prompt="s", user_message="hi", locale="hi")
+            )
+            raise AssertionError("expected AdapterError")
+        except AdapterError as exc:
+            assert exc.reason == "missing_api_key"
+
+    asyncio.run(run())
+
+
+def test_delivery_webhook_triggers_next_channel_on_failure() -> None:
+    client = TestClient(create_app(clock=FakeClock()))
+    failed = client.post(
+        "/webhooks/delivery",
+        json={
+            "elder_id": "e1",
+            "escalation_step_id": "step-1",
+            "channel": "whatsapp",
+            "status": "undelivered",
+            "idempotency_key": "k1",
+        },
+    )
+    assert failed.status_code == 200
+    assert failed.json()["trigger_next_channel"] is True
+    assert failed.json()["event"]["type"] == "delivery_status_updated"
+
+    delivered = client.post(
+        "/webhooks/delivery",
+        json={
+            "elder_id": "e1",
+            "escalation_step_id": "step-2",
+            "channel": "sms",
+            "status": "delivered",
+            "idempotency_key": "k2",
+        },
+    )
+    assert delivered.status_code == 200
+    assert delivered.json()["trigger_next_channel"] is False

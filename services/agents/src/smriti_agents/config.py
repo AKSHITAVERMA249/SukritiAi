@@ -25,3 +25,21 @@ class Settings(BaseSettings):
 
     supabase_url: str = "http://127.0.0.1:54321"
     supabase_service_role_key: str = ""
+
+    # Provider secrets & endpoints (env only, used when adapter=live)
+    llm_api_url: str = "https://api.openai.com/v1/chat/completions"
+    llm_api_key: str = ""
+    llm_model: str = "gpt-4o-mini"
+    vision_api_url: str = "https://api.openai.com/v1/chat/completions"
+    vision_api_key: str = ""
+    sarvam_api_url: str = "https://api.sarvam.ai"
+    sarvam_api_key: str = ""
+    whatsapp_api_url: str = "https://graph.facebook.com/v21.0"
+    whatsapp_phone_number_id: str = ""
+    whatsapp_api_token: str = ""
+    sms_api_url: str = ""
+    sms_api_key: str = ""
+    voice_call_api_url: str = ""
+    voice_call_api_key: str = ""
+    fcm_api_url: str = "https://fcm.googleapis.com/fcm/send"
+    fcm_server_key: str = ""

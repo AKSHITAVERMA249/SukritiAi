@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import FastAPI
 from pydantic import BaseModel, Field
 
-from smriti_agents.adapters.interfaces import LLMAdapter
-from smriti_agents.adapters.mocks import MockLLMAdapter
+from smriti_agents.adapters.factory import build_llm_adapter
+from smriti_agents.adapters.interfaces import LLMAdapter, MessageChannel
 from smriti_agents.clock import Clock, SystemClock
 from smriti_agents.config import Settings
 from smriti_agents.orchestrator import Orchestrator
-from smriti_agents.state import GraphState, Locale, TriggerType
+from smriti_agents.state import EventRecord, GraphState, Locale, TriggerType
 
 
 class OrchestrateRequest(BaseModel):
@@ -23,6 +25,15 @@ class OrchestrateRequest(BaseModel):
     trace_id: str | None = None
 
 
+class DeliveryWebhookPayload(BaseModel):
+    elder_id: str
+    escalation_step_id: str
+    channel: MessageChannel
+    status: Literal["sent", "delivered", "failed", "undelivered"]
+    idempotency_key: str
+    trace_id: str | None = None
+
+
 def create_app(
     settings: Settings | None = None,
     clock: Clock | None = None,
@@ -30,7 +41,7 @@ def create_app(
 ) -> FastAPI:
     cfg = settings or Settings()
     clk = clock or SystemClock()
-    orchestrator = Orchestrator(llm=llm or MockLLMAdapter(), clock=clk)
+    orchestrator = Orchestrator(llm=llm or build_llm_adapter(cfg), clock=clk)
 
     app = FastAPI(title="Smriti AI Agents Service", version="0.1.0")
 
@@ -62,6 +73,30 @@ def create_app(
             routine_now=req.routine_now,
             trace_id=req.trace_id,
         )
+
+    @app.post("/webhooks/delivery")
+    async def delivery_webhook(payload: DeliveryWebhookPayload) -> dict[str, object]:
+        # SPEC R-7.5 / R-7.8: failed/undelivered triggers immediate fall-through to next channel
+        failed = payload.status in ("failed", "undelivered")
+        event = EventRecord(
+            elder_id=payload.elder_id,
+            type="delivery_status_updated",
+            severity="S3" if failed else None,
+            payload={
+                "escalation_step_id": payload.escalation_step_id,
+                "channel": payload.channel,
+                "status": payload.status,
+                "idempotency_key": payload.idempotency_key,
+            },
+            trace_id=payload.trace_id or f"wh-{payload.escalation_step_id}",
+            ts=clk.now_iso_utc(),
+        )
+        return {
+            "ok": True,
+            "trigger_next_channel": failed,
+            "step_status": payload.status,
+            "event": event.model_dump(),
+        }
 
     return app
 
