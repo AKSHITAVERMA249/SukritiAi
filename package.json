@@ -11,6 +11,7 @@
     "lint": "pnpm -r lint",
     "typecheck": "pnpm -r typecheck",
     "e2e": "echo \"Playwright e2e will be added in M3/M8\"",
+    "db:check-rls": "node scripts/check-rls.mjs",
     "demo:seed": "echo \"Demo seed script will be added in M4\"",
     "agents:test": "cd services/agents && uv run pytest && uv run ruff check . && uv run mypy ."
   },
