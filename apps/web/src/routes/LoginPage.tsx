@@ -1,0 +1,119 @@
+import { useState, type FormEvent } from "react";
+import { useNavigate } from "react-router-dom";
+import { useAuth } from "../auth/AuthContext";
+
+export function LoginPage() {
+  const { requestOtp, verifyOtp, members, switchDemoUser, demoMode } = useAuth();
+  const navigate = useNavigate();
+  const [contact, setContact] = useState("akshita@example.com");
+  const [otp, setOtp] = useState("");
+  const [otpSent, setOtpSent] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+
+  const handleRequestOtp = (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    const res = requestOtp(contact);
+    if (res.sent) {
+      setOtpSent(true);
+      setInfo(`OTP sent (demo code: ${res.demoCode})`);
+    }
+  };
+
+  const handleVerifyOtp = (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    const res = verifyOtp(contact, otp);
+    if (!res.ok) {
+      setError(res.error ?? "Login failed");
+      return;
+    }
+    navigate("/guardian");
+  };
+
+  return (
+    <main className="min-h-screen bg-stone-50 flex items-center justify-center p-6">
+      <div className="w-full max-w-md rounded-2xl bg-white border border-stone-200 p-6 shadow-sm space-y-5">
+        <div>
+          <h1 className="text-2xl font-bold text-teal-800">Guardian Sign In</h1>
+          <p className="text-sm text-stone-600 mt-1">
+            Sign in with email or phone OTP (Supabase Auth).
+          </p>
+        </div>
+
+        {!otpSent ? (
+          <form onSubmit={handleRequestOtp} className="space-y-4">
+            <label className="block">
+              <span className="text-sm font-medium text-stone-700">Email or Phone</span>
+              <input
+                type="text"
+                required
+                value={contact}
+                onChange={(e) => setContact(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-stone-900"
+                placeholder="name@example.com or +919876543210"
+              />
+            </label>
+            <button
+              type="submit"
+              className="w-full min-h-[48px] rounded-lg bg-teal-700 text-white font-semibold hover:bg-teal-800"
+            >
+              Send OTP
+            </button>
+          </form>
+        ) : (
+          <form onSubmit={handleVerifyOtp} className="space-y-4">
+            <label className="block">
+              <span className="text-sm font-medium text-stone-700">Enter 6-digit OTP</span>
+              <input
+                type="text"
+                required
+                value={otp}
+                onChange={(e) => setOtp(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-stone-900"
+                placeholder="123456"
+              />
+            </label>
+            <button
+              type="submit"
+              className="w-full min-h-[48px] rounded-lg bg-teal-700 text-white font-semibold hover:bg-teal-800"
+            >
+              Verify & Sign In
+            </button>
+          </form>
+        )}
+
+        {info && <p className="text-sm text-teal-800 bg-teal-50 rounded-lg p-2">{info}</p>}
+        {error && (
+          <p role="alert" className="text-sm text-red-800 bg-red-50 rounded-lg p-2">
+            {error}
+          </p>
+        )}
+
+        {demoMode && (
+          <div className="pt-4 border-t border-stone-200 space-y-2">
+            <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">
+              Demo Quick Switch (DEMO=1)
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {members.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => {
+                    switchDemoUser(m.userId);
+                    navigate("/guardian");
+                  }}
+                  className="text-xs px-3 py-1.5 rounded-full border border-stone-300 hover:bg-stone-100"
+                >
+                  {m.fullName} ({m.role})
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </main>
+  );
+}

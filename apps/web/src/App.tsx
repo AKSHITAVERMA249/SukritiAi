@@ -1,6 +1,9 @@
 import { Link, Navigate, Route, Routes } from "react-router-dom";
+import { AuthProvider } from "./auth/AuthContext";
+import { ElderPairPage } from "./routes/ElderPairPage";
 import { ElderShell } from "./routes/ElderShell";
 import { GuardianShell } from "./routes/GuardianShell";
+import { LoginPage } from "./routes/LoginPage";
 
 function Landing() {
   return (
@@ -32,11 +35,15 @@ function Landing() {
 
 export default function App() {
   return (
-    <Routes>
-      <Route path="/" element={<Landing />} />
-      <Route path="/elder/*" element={<ElderShell />} />
-      <Route path="/guardian/*" element={<GuardianShell />} />
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+    <AuthProvider>
+      <Routes>
+        <Route path="/" element={<Landing />} />
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/elder/pair/:token" element={<ElderPairPage />} />
+        <Route path="/elder/*" element={<ElderShell />} />
+        <Route path="/guardian/*" element={<GuardianShell />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </AuthProvider>
   );
 }
