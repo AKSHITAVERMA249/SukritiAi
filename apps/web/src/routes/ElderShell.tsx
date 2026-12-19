@@ -32,7 +32,9 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
 
 function getAgentsBaseUrl(): string {
   const raw = (import.meta.env.VITE_AGENTS_BASE_URL as string | undefined)?.trim();
-  return (raw || "http://127.0.0.1:8000").replace(/\/+$/, "");
+  if (raw) return raw.replace(/\/+$/, "");
+  // Same-origin Vercel /api default in production; local FastAPI in dev
+  return import.meta.env.PROD ? "/api" : "http://127.0.0.1:8000";
 }
 
 function blobToBase64(blob: Blob): Promise<string> {

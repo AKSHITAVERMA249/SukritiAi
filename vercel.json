@@ -1,0 +1,9 @@
+{
+  "buildCommand": "pnpm --filter @smriti/shared build && pnpm --filter @smriti/web build",
+  "outputDirectory": "apps/web/dist",
+  "installCommand": "pnpm install",
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api/index.py" },
+    { "source": "/((?!api/).*)", "destination": "/index.html" }
+  ]
+}
