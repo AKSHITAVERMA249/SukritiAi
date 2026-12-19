@@ -521,7 +521,7 @@ export function ElderShell() {
         const res = await fetch(`${agentsUrl.replace(/\/+$/, "")}/orchestrate`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          signal: AbortSignal.timeout(6000),
+          signal: AbortSignal.timeout(18000),
           body: JSON.stringify({
             elder_id: "20000000-0000-0000-0000-000000000001",
             trigger: "elder_utterance",

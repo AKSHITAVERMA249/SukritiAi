@@ -54,6 +54,19 @@ async def _post_with_retry(
     for attempt in range(retries + 1):
         try:
             resp = await client.post(url, json=json_body, headers=req_headers, timeout=timeout_s)
+            if (
+                resp.status_code == 404
+                and url.startswith("https://generativelanguage.googleapis.com/")
+                and attempt == 0
+                and provider in {"llm", "gemini-stt", "vision"}
+            ):
+                # Older configured Gemini models can disappear independently of the app.
+                if provider == "gemini-stt":
+                    base, _, suffix = url.partition("/models/")
+                    url = base + "/models/gemini-flash-latest:" + suffix.split(":", 1)[1]
+                else:
+                    json_body = {**json_body, "model": "gemini-flash-latest"}
+                continue
             if resp.status_code >= 500 or resp.status_code == 429:
                 raise AdapterError(provider, resp.status_code, "transient_provider_error")
             if resp.status_code >= 400:
