@@ -1,3 +1,13 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+body { background: #f4f8f7; }
+.elder { font-size: 18px; }
+.elder nav { padding-inline: 8px; padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+.elder nav button { padding-inline: 12px; }
+.guardian :is(button, a) { min-height: 48px; display: inline-flex; align-items: center; }
+.guardian .text-xs { font-size: 0.9rem; line-height: 1.45; }
+.guardian header, .guardian nav { padding-inline: max(16px, calc((100% - 992px) / 2)); }
+.guardian header > div { flex-wrap: wrap; }
+:focus-visible { outline: 3px solid #0369a1; outline-offset: 3px; }

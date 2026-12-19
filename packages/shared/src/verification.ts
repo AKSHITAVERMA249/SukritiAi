@@ -84,6 +84,7 @@ export function evaluateMedicineVerification(
     !input.isLookAlikeAmbiguous &&
     input.matchedMedicineId === input.dueMedicineId &&
     input.matchedConfidence >= DUE_MATCH_THRESHOLD &&
+    input.countConfidence >= DUE_MATCH_THRESHOLD &&
     input.observedCount === input.expectedCount &&
     input.ingestionObserved &&
     input.ingestionConfidence >= INGESTION_THRESHOLD;
@@ -91,6 +92,7 @@ export function evaluateMedicineVerification(
   if (!identityAllowed) reasons.push(`identity_${input.identityResult}`);
   if (input.isLookAlikeAmbiguous) reasons.push("look_alike_ambiguous");
   if (input.matchedConfidence < DUE_MATCH_THRESHOLD) reasons.push("low_medicine_confidence");
+  if (input.countConfidence < DUE_MATCH_THRESHOLD) reasons.push("weak_count_evidence");
   if (input.observedCount !== input.expectedCount) reasons.push("dose_count_mismatch");
   if (!input.ingestionObserved || input.ingestionConfidence < INGESTION_THRESHOLD) {
     reasons.push("weak_ingestion_evidence");

@@ -1,3 +1,4 @@
+import { saveSetup } from "../lib/demoProfile";
 import { useEffect, useState } from "react";
 import {
   Step4MedicinesSchema,
@@ -100,6 +101,7 @@ export function OnboardingWizard({ persist = true }: { persist?: boolean }) {
     try {
       const clock = new SystemClock();
       const bundle = buildOnboardingCompletionBundle(elderId, draft, clock.nowIsoUtc());
+      if (persist) saveSetup(draft);
       setDraft((prev) => ({
         ...prev,
         profileVersion: bundle.profileVersion,

@@ -1,5 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, Route, Routes, useNavigate } from "react-router-dom";
+import { useSetup } from "../lib/demoProfile";
+import { send, startRehearsal, useRoom } from "../lib/rehearsal";
+import { CameraPreview } from "./CameraPreview";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import {
   MockLLMAdapter,
   MockSttTtsAdapter,
@@ -117,14 +120,19 @@ function playAlarmChime(): void {
 
 function ElderHome({
   reminderState,
+  medLabel,
+  setMedLabel,
   alarmCountdown,
   onStartDemoAlarm
 }: {
   reminderState: ReminderState;
+  medLabel: string;
+  setMedLabel: (label: string) => void;
   alarmCountdown: number | null;
   onStartDemoAlarm: (seconds: number, label: string) => void;
 }) {
-  const [medLabel, setMedLabel] = useState("Amlodipine 5 mg (BP)");
+
+  const setup = useSetup();
   const [secondsInput, setSecondsInput] = useState(5);
 
   return (
@@ -133,24 +141,30 @@ function ElderHome({
         aria-label="Aaj ki dawai"
         className="rounded-2xl bg-white border-2 border-teal-700 p-6 shadow-sm space-y-3"
       >
-        <p className="text-lg font-semibold text-teal-900">Agli dawai · 08:30 AM</p>
+        <p className="text-lg font-semibold text-teal-900">दवाई का समय · {setup?.medicines.find(m => m.label === medLabel)?.times.join(", ") ?? "08:30 AM"}</p>
         <p className="text-2xl font-bold text-stone-950">{medLabel}</p>
         <p className="text-lg text-stone-700">
-          Status: <strong>{reminderState}</strong>
+          {["self_reported","guardian_confirmed"].includes(reminderState) ? "दवाई दर्ज हो गई है" : "डेमो रिमाइंडर"}
         </p>
         <Link
           to="/elder/reminder"
           className="inline-flex items-center justify-center w-full min-h-[56px] rounded-xl bg-teal-700 text-white text-xl font-bold hover:bg-teal-800"
         >
-          Reminder dekhein
+          दवाई देखें
         </Link>
       </section>
 
-      <section
+      <Link
+        to="/elder/chat"
+        className="flex items-center justify-center w-full min-h-[56px] rounded-2xl bg-white border-2 border-stone-300 text-stone-900 text-xl font-semibold hover:bg-stone-50"
+      >
+        साथी से बात करें
+      </Link>
+      <details
         aria-label="Live Alarm Test"
         className="rounded-2xl bg-white border-2 border-amber-500 p-5 shadow-sm space-y-3"
       >
-        <p className="text-lg font-bold text-amber-900">Live Alarm Demo</p>
+        <summary className="cursor-pointer text-lg font-bold text-amber-950 min-h-12 py-2">डेमो अलार्म / Test alarm settings</summary>
         <div className="flex flex-wrap gap-2">
           <input
             aria-label="Medicine name"
@@ -164,40 +178,41 @@ function ElderHome({
             min={1}
             max={300}
             value={secondsInput}
-            onChange={(e) => setSecondsInput(Math.max(1, Number(e.target.value) || 5))}
+            onChange={(e) => setSecondsInput(Math.min(300, Math.max(1, Math.round(Number(e.target.value)) || 5)))}
             className="w-24 min-h-[48px] rounded-xl border border-stone-300 px-3 text-lg"
           />
         </div>
         <button
           type="button"
+          disabled={!medLabel.trim() || alarmCountdown !== null}
           onClick={() => onStartDemoAlarm(secondsInput, medLabel)}
-          className="w-full min-h-[56px] rounded-xl bg-amber-600 text-white text-xl font-bold hover:bg-amber-700"
+          className="w-full min-h-[56px] rounded-xl bg-amber-800 text-white text-xl font-bold hover:bg-amber-700"
         >
           {alarmCountdown !== null
             ? `Alarm bajne mein ${alarmCountdown}s...`
             : `Test Alarm (${secondsInput}s)`}
         </button>
-      </section>
+      </details>
 
-      <Link
-        to="/elder/chat"
-        className="flex items-center justify-center w-full min-h-[56px] rounded-2xl bg-white border-2 border-stone-300 text-stone-900 text-xl font-semibold hover:bg-stone-50"
-      >
-        Saathi se baat karein / Poochiye
-      </Link>
     </main>
   );
 }
 
 function ElderReminderScreen({
+  label, camera, closeCamera,
   reminderState,
   onOpen,
   onAcknowledge
 }: {
   reminderState: ReminderState;
+  label: string;
+  camera: boolean;
+  closeCamera: () => void;
   onOpen: () => void;
   onAcknowledge: () => void;
 }) {
+  const data = useRoom();
+  const setup = useSetup();
   useEffect(() => {
     onOpen();
   }, [onOpen]);
@@ -208,24 +223,22 @@ function ElderReminderScreen({
         aria-label="Medicine reminder"
         className="rounded-2xl bg-white border-2 border-amber-500 p-6 shadow-sm text-center space-y-4"
       >
-        <p className="text-lg font-semibold text-amber-900">Dawai ka samay ho gaya hai</p>
-        <h2 className="text-3xl font-bold text-stone-950">Amlodipine 5 mg</h2>
-        <p className="text-lg text-stone-700">1 goli · Naashte ke baad · State: {reminderState}</p>
-
-        {/* Single primary action per screen (SPEC R-6.5a, R-10.2) */}
-        <button
-          type="button"
-          onClick={onAcknowledge}
-          className="w-full min-h-[68px] rounded-2xl bg-teal-700 text-white text-2xl font-bold hover:bg-teal-800 focus:outline-none focus:ring-4 focus:ring-teal-300"
-        >
-          ठीक है / OK
-        </button>
-
+        <p className="text-lg font-semibold text-amber-900">डेमो • दवाई का समय</p>
+        <h2 className="text-3xl font-bold break-words">{label}</h2>
+        {["self_reported","guardian_confirmed"].includes(data.dose) ? <p>दवाई दर्ज हो गई है।</p>
+          : data.dose === "mismatch" ? <p>परिवार से संपर्क करें।</p>
+          : camera ? <CameraPreview onClose={closeCamera} /> : (
+          <>
+            <p className="text-lg">{setup?.camera === false ? "कैमरा बंद है।" : "OK दबाने पर कैमरा खुलेगा। वीडियो सेव नहीं होगा।"}</p>
+            <button type="button" onClick={onAcknowledge}
+              className="w-full min-h-[68px] rounded-2xl bg-teal-800 text-white text-2xl font-bold">
+              ठीक है / OK
+            </button>
+          </>
+        )}
         {reminderState === "acknowledged" && (
-          <p className="text-lg text-teal-900 bg-teal-50 rounded-xl p-3">
-            Alarm band hua. Dawai abhi &quot;taken&quot; mark nahi hui hai — camera sirf aapki
-            sahamiati se khulega (M9A/M9).
-          </p>
+          <button className="w-full min-h-14 text-xl font-bold text-teal-900 rounded-xl border-2 border-teal-800"
+            onClick={() => { closeCamera(); send("report", data.due); }}>मैंने दवाई ले ली है</button>
         )}
       </section>
       <Link to="/elder" className="block text-center text-lg text-teal-900 underline min-h-[48px]">
@@ -320,7 +333,10 @@ function ElderConversationScreen({
 }
 
 export function ElderShell() {
+  const data = useRoom();
+  const setup = useSetup();
   const navigate = useNavigate();
+  const location = useLocation();
   const llm = useMemo(() => new MockLLMAdapter(), []);
   const stt = useMemo(() => new MockSttTtsAdapter(), []);
 
@@ -345,7 +361,37 @@ export function ElderShell() {
   // Live repeating medicine alarm (countdown -> chime + vibration + Hindi voice until OK)
   const [alarmCountdown, setAlarmCountdown] = useState<number | null>(null);
   const [alarmRinging, setAlarmRinging] = useState(false);
-  const [activeAlarmLabel, setActiveAlarmLabel] = useState("Amlodipine 5 mg (BP)");
+  const [activeAlarmLabel, setActiveAlarmLabel] = useState(setup?.medicines[0]?.label ?? "Amlodipine 5 mg (BP)");
+  const schedule = JSON.stringify(setup?.medicines ?? []);
+  useEffect(() => {
+    if (!setup?.camera) closeCamera();
+  }, [setup?.camera]);
+  useEffect(() => {
+    if (!setup?.medicines.length) return;
+    function checkSchedule() {
+      const now = new Date(Date.now() + 330 * 60000).toISOString();
+      const time = now.slice(11,16);
+      const labels = setup?.medicines.filter(m => m.times.includes(time)).map(m => m.label);
+      if (!labels?.length || localStorage.getItem("sukriti.lastDue") === now.slice(0,16)) return;
+      localStorage.setItem("sukriti.lastDue", now.slice(0,16));
+      setActiveAlarmLabel(labels.join(" + "));
+      send("due");
+    }
+    checkSchedule();
+    const timer = window.setInterval(checkSchedule, 10000);
+    return () => window.clearInterval(timer);
+  }, [schedule]);
+  useEffect(() => {
+    if (!data.due || data.minutes >= 30 || ["missed","self_reported","guardian_confirmed","mismatch"].includes(data.dose)) return;
+    const delay = data.dueAt + (data.minutes + 10) * 60000 - Date.now();
+    const timer = window.setTimeout(() => send("advance"), Math.max(0,delay));
+    return () => window.clearTimeout(timer);
+  }, [data.dueAt, data.minutes, data.dose]);
+  const [camera, setCamera] = useState(false);
+  const closeCamera = useCallback(() => setCamera(false), []);
+  useEffect(() => {
+    if (location.pathname.replace(/\/$/, "") !== "/elder/reminder") closeCamera();
+  }, [location.pathname, closeCamera]);
   const alarmTickRef = useRef<number | null>(null);
   const alarmRepeatRef = useRef<number | null>(null);
 
@@ -368,16 +414,34 @@ export function ElderShell() {
     setActiveAlarmLabel(label);
     setReminderState("sent");
     setAlarmRinging(true);
-    const prompt = `Amma, ${label} lene ka time ho gaya hai!`;
+    closeCamera();
+    const prompt = "अम्मा, दवाई ले लो, टाइम हो गया है।";
     playAlarmChime();
     speakReply(prompt);
-    void playSarvamTts(prompt);
+
     if (alarmRepeatRef.current) window.clearInterval(alarmRepeatRef.current);
     alarmRepeatRef.current = window.setInterval(() => {
       playAlarmChime();
       speakReply(prompt);
     }, 4500);
   };
+
+  useEffect(() => {
+    if (data.ring) triggerRingingAlarm(activeAlarmLabel);
+    else stopAlarmLoop();
+    return stopAlarmLoop;
+  }, [data.ring]);
+
+  useEffect(() => {
+    startRehearsal();
+  }, []);
+
+  useEffect(() => {
+    if (data.verification || ["self_reported", "guardian_confirmed", "missed"].includes(data.dose)) {
+      closeCamera();
+    }
+    setReminderState(data.dose);
+  }, [data.dose, data.verification, closeCamera]);
 
   const startDemoAlarm = (seconds: number, label: string) => {
     if (alarmTickRef.current) window.clearInterval(alarmTickRef.current);
@@ -395,7 +459,7 @@ export function ElderShell() {
           alarmTickRef.current = null;
         }
         setAlarmCountdown(null);
-        triggerRingingAlarm(label);
+        send("due");
       } else {
         setAlarmCountdown(left);
       }
@@ -404,6 +468,7 @@ export function ElderShell() {
 
   useEffect(() => {
     return () => {
+      if (sosTimer.current) window.clearTimeout(sosTimer.current);
       if (alarmTickRef.current) window.clearInterval(alarmTickRef.current);
       if (alarmRepeatRef.current) window.clearInterval(alarmRepeatRef.current);
     };
@@ -420,23 +485,37 @@ export function ElderShell() {
     };
   }, []);
 
-  const handleOpenReminder = () => {
+  const handleOpenReminder = useCallback(() => {
     setReminderState((prev) => transitionReminderState(prev, { type: "OPEN" }).nextState);
-  };
+  }, []);
 
   const handleAckReminder = () => {
     stopAlarmLoop();
+    if (alarmTickRef.current) window.clearInterval(alarmTickRef.current);
+    setAlarmCountdown(null);
+    send("ack_dose", data.due);
+    setCamera(setup?.camera !== false);
     setReminderState((prev) => transitionReminderState(prev, { type: "ACKNOWLEDGE" }).nextState);
   };
 
   const handleUtterance = async (text: string) => {
     let replyText = "";
-    const agentsUrl = (import.meta.env.VITE_AGENTS_BASE_URL as string | undefined)?.trim();
-    if (agentsUrl && typeof fetch !== "undefined") {
+    const agentsUrl = getAgentsBaseUrl();
+    const emergency = /seene? mein dard|chest pain|सीने में दर्द|सांस नहीं आ|saans nahi aa/i.test(text)
+      && !/dard nahi|दर्द नहीं|no chest pain/i.test(text);
+    if (emergency) {
+      send("symptom");
+      setSosSent(true);
+      replyText = "आपात स्थिति में 112 पर कॉल करें। यह डेमो है।";
+    } else if (data.monitoring && /health|दवा|दवाई|dawai|medicine/i.test(text)) {
+      send("signal");
+    }
+    if (!emergency && agentsUrl && typeof fetch !== "undefined") {
       try {
         const res = await fetch(`${agentsUrl.replace(/\/+$/, "")}/orchestrate`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          signal: AbortSignal.timeout(6000),
           body: JSON.stringify({
             elder_id: "20000000-0000-0000-0000-000000000001",
             trigger: "elder_utterance",
@@ -452,6 +531,7 @@ export function ElderShell() {
           };
           replyText = data.reply_text ?? "";
           if (data.interrupted_by_safety && data.safety_verdict?.severity === "S4") {
+            send("symptom");
             setSosSent(true);
           }
         }
@@ -595,11 +675,16 @@ export function ElderShell() {
   };
 
   const handleSosTap = () => {
+    closeCamera();
+    stopAlarmLoop();
+    if (alarmTickRef.current) window.clearInterval(alarmTickRef.current);
+    setAlarmCountdown(null);
     setSosSent(false);
     setSosPending(true);
     if (sosTimer.current) window.clearTimeout(sosTimer.current);
     sosTimer.current = window.setTimeout(() => {
       setSosPending(false);
+      send("sos");
       setSosSent(true);
     }, 2000);
   };
@@ -614,23 +699,23 @@ export function ElderShell() {
 
   return (
     <RequireElderDevice>
-      <div className="min-h-screen bg-amber-50 text-stone-950 flex flex-col justify-between p-5 pb-36">
+      <div className="elder min-h-screen max-w-xl mx-auto text-stone-950 p-4 pb-36">
         <header className="space-y-2">
           {!online && (
             <div
               role="status"
               className="rounded-xl bg-amber-200 text-amber-950 px-4 py-2 text-lg font-semibold"
             >
-              Offline mode — local reminders chalu hain; sync baad mein hoga.
+              इंटरनेट बंद है। डेमो अलार्म के लिए यह पेज खुला रखें।
             </div>
           )}
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h1 className="text-2xl font-bold text-teal-900">Namaste, Amma</h1>
-              <p className="text-lg text-stone-700">Main Saathi hoon — aapki madad ke liye.</p>
+              <h1 className="text-2xl font-bold text-teal-900">Namaste, {setup?.name ?? "Amma"}</h1>
+              <p className="text-lg text-stone-700">मैं साथी हूँ। बात करने के लिए बोलिए दबाएँ।</p>
             </div>
-            <span className="text-base font-medium bg-emerald-100 text-emerald-900 px-3 py-1 rounded-full">
-              {online ? "Connected" : "Offline"}
+            <span className="text-lg font-medium bg-teal-100 text-emerald-900 px-3 py-1 rounded-full">
+              {online ? "Demo" : "Offline"}
             </span>
           </div>
         </header>
@@ -638,9 +723,9 @@ export function ElderShell() {
         {sosPending && (
           <div
             role="alert"
-            className="mt-4 rounded-2xl bg-red-700 text-white p-5 text-center space-y-3"
+            className="fixed bottom-28 inset-x-3 mx-auto max-w-lg z-[70] rounded-2xl bg-red-700 text-white p-5 text-center space-y-3"
           >
-            <p className="text-xl font-bold">Emergency SOS 2 second mein bheja jayega!</p>
+            <p className="text-xl font-bold">SOS डेमो • 2 सेकंड में शुरू होगा</p>
             <button
               type="button"
               onClick={handleCancelSos}
@@ -654,28 +739,34 @@ export function ElderShell() {
         {sosSent && (
           <div
             role="alert"
-            className="mt-4 rounded-2xl bg-red-100 border-2 border-red-700 text-red-950 p-5 space-y-2"
+            className="fixed bottom-28 inset-x-3 mx-auto max-w-lg z-[70] rounded-2xl bg-red-100 border-2 border-red-700 text-red-950 p-5 space-y-2"
           >
-            <p className="text-xl font-bold">S4 Emergency Alert bhej diya gaya!</p>
+            <button className="float-right min-h-12 px-3 underline" onClick={() => setSosSent(false)}>बंद करें</button>
+            <p className="text-xl font-bold">SOS डेमो • परिवार के डैशबोर्ड में दर्ज। फ़ोन या संदेश नहीं भेजा गया।</p>
             <p className="text-lg">
-              Sabhi family members ko soochit kar diya hai. Emergency mein <strong>112</strong> call
-              kijiye.
+              आपात स्थिति में <a className="underline font-bold" href="tel:112">112 पर कॉल करें</a>।
             </p>
           </div>
         )}
 
+        {data.verification === "mismatch" && (
+          <p role="alert" className="my-4 rounded-xl bg-red-800 text-white p-5 text-2xl font-bold">
+            रुकिए। दवाई अलग लग रही है। परिवार से जाँच करवाएँ। (डेमो)
+          </p>
+        )}
+        {data.verification === "unsure" && <p role="alert">दवाई साफ़ नहीं दिखी। परिवार से पुष्टि करें।</p>}
         {alarmRinging && (
           <div
             role="alertdialog"
             aria-label="Medicine alarm ringing"
-            className="fixed inset-0 z-50 bg-amber-50 flex flex-col items-center justify-center p-6 text-center space-y-6"
+            className="fixed inset-x-0 top-0 bottom-24 overflow-auto z-50 bg-amber-50 flex flex-col items-center justify-center p-6 text-center space-y-6"
           >
             <p className="text-2xl font-bold text-amber-800 animate-pulse">
-              Alarm Baj Raha Hai!
+              डेमो • दवाई का समय
             </p>
             <h2 className="text-4xl font-extrabold text-stone-950">{activeAlarmLabel}</h2>
             <p className="text-2xl text-stone-800">
-              अम्मा, दवाई ले लो, टाइम हो गया है।
+              {setup?.camera === false ? "कैमरा बंद है।" : "OK दबाने पर कैमरा खुलेगा। वीडियो सेव नहीं होगा।"}
             </p>
             <button
               type="button"
@@ -696,6 +787,8 @@ export function ElderShell() {
             element={
               <ElderHome
                 reminderState={reminderState}
+                medLabel={activeAlarmLabel}
+                setMedLabel={setActiveAlarmLabel}
                 alarmCountdown={alarmCountdown}
                 onStartDemoAlarm={startDemoAlarm}
               />
@@ -706,6 +799,9 @@ export function ElderShell() {
             element={
               <ElderReminderScreen
                 reminderState={reminderState}
+                camera={camera}
+                closeCamera={closeCamera}
+                label={activeAlarmLabel}
                 onOpen={handleOpenReminder}
                 onAcknowledge={handleAckReminder}
               />
@@ -733,7 +829,7 @@ export function ElderShell() {
         {/* Persistent mic + SOS on EVERY /elder screen (SPEC R-10.3 & R-7.6). Zero settings UI. */}
         <nav
           aria-label="Quick voice and emergency controls"
-          className="fixed bottom-0 inset-x-0 bg-white/95 border-t border-stone-300 px-5 py-3 flex items-center justify-center gap-6"
+          className="fixed z-[60] bottom-0 inset-x-0 bg-white/95 border-t border-stone-300 px-5 py-3 flex items-center justify-center gap-3"
         >
           <button
             type="button"
@@ -742,7 +838,7 @@ export function ElderShell() {
               listening ? "bg-amber-600" : "bg-teal-700 hover:bg-teal-800"
             }`}
           >
-            {listening ? "Sun raha..." : "Boliye"}
+            {listening ? "Sun raha..." : "बोलिए / Boliye"}
           </button>
           <button
             type="button"

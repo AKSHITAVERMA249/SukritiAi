@@ -28,11 +28,33 @@ describe("M8: Elder app (/elder)", () => {
 
   it("opens reminder -> state opened, and OK acknowledges without marking taken", () => {
     renderElder("/elder/reminder");
-    expect(screen.getByText(/state: opened/i)).toBeInTheDocument();
+    expect(document.querySelector("video")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: /ठीक है \/ OK/i }));
-    expect(screen.getByText(/state: acknowledged/i)).toBeInTheDocument();
-    expect(screen.getByText(/abhi "taken" mark nahi hui hai/i)).toBeInTheDocument();
+    expect(document.querySelector("video")).toBeInTheDocument();
+    expect(screen.getByText(/दवाई की पुष्टि बाकी है/)).toBeInTheDocument();
+  });
+
+  it("requests video only after OK and stops it when the page is hidden", async () => {
+    const stop = vi.fn();
+    const getUserMedia = vi.fn().mockResolvedValue({ getTracks: () => [{ stop }] });
+    const devices = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia } });
+    try {
+      renderElder("/elder/reminder");
+      expect(getUserMedia).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: /ठीक है/ }));
+      await screen.findByText(/कैमरा चालू/);
+      expect(getUserMedia).toHaveBeenCalledWith({ video: true, audio: false });
+      vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+      fireEvent(document, new Event("visibilitychange"));
+      expect(stop).toHaveBeenCalled();
+      expect(document.querySelector("video")).toBeNull();
+    } finally {
+      vi.restoreAllMocks();
+      if (devices) Object.defineProperty(navigator, "mediaDevices", devices);
+      else Reflect.deleteProperty(navigator, "mediaDevices");
+    }
   });
 
   it("voice-first mic press transcribes via mock adapter and shows Saathi reply", async () => {
@@ -41,21 +63,21 @@ describe("M8: Elder app (/elder)", () => {
     expect(await screen.findByText(/maine dawai le li hai/i)).toBeInTheDocument();
   });
 
-  it("SOS triggers S4 after 2s window and supports cancel", () => {
+  it("SOS shows demo status after 2s window and supports cancel", () => {
     vi.useFakeTimers();
     try {
       renderElder("/elder");
       fireEvent.click(screen.getByRole("button", { name: /^sos$/i }));
-      expect(screen.getByText(/2 second mein bheja jayega/i)).toBeInTheDocument();
+      expect(screen.getByText(/2 सेकंड/)).toBeInTheDocument();
 
       fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
-      expect(screen.queryByText(/s4 emergency alert/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/फ़ोन या संदेश नहीं भेजा गया/)).not.toBeInTheDocument();
 
       fireEvent.click(screen.getByRole("button", { name: /^sos$/i }));
       act(() => {
         vi.advanceTimersByTime(2100);
       });
-      expect(screen.getByText(/s4 emergency alert bhej diya gaya/i)).toBeInTheDocument();
+      expect(screen.getByText(/फ़ोन या संदेश नहीं भेजा गया/)).toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }
@@ -65,6 +87,7 @@ describe("M8: Elder app (/elder)", () => {
     vi.useFakeTimers();
     try {
       renderElder("/elder");
+      fireEvent.click(screen.getByText(/Test alarm settings/i));
       fireEvent.click(screen.getByRole("button", { name: /test alarm/i }));
       act(() => {
         vi.advanceTimersByTime(5100);

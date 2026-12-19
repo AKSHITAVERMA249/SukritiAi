@@ -24,6 +24,8 @@ describe("App shells", () => {
     );
     expect(screen.getByRole("heading", { name: /guardian dashboard/i })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /live status/i })).toBeInTheDocument();
+    expect(screen.getByText("No open alerts")).toBeInTheDocument();
+    expect(screen.queryByText("Safe")).toBeNull();
     expect(screen.getByText(/emergency mein 112/i)).toBeInTheDocument();
   });
 });

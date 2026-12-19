@@ -61,8 +61,7 @@ export async function fetchGuardianSnapshot(elderId: string): Promise<GuardianLi
         .from("alerts")
         .select("id, severity, status, title, summary_en, acked_by, created_at")
         .eq("elder_id", elderId)
-        .order("created_at", { ascending: false })
-        .limit(10),
+        .order("created_at", { ascending: false }),
       client
         .from("medicine_stock")
         .select("medicine_id, units_remaining, lead_days, expiry_date")
@@ -116,7 +115,10 @@ export async function ackAlertLive(
   const { error } = await client
     .from("alerts")
     .update({ status: "acked", acked_by: userId, acked_at: new Date().toISOString() })
-    .eq("id", alertId);
+    .eq("id", alertId)
+    .eq("status", "open")
+    .select("id")
+    .single();
   return error ? { ok: false, error: error.message } : { ok: true };
 }
 
