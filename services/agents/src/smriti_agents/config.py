@@ -27,10 +27,11 @@ class Settings(BaseSettings):
     supabase_service_role_key: str = ""
 
     # Provider secrets & endpoints (env only, used when adapter=live)
-    llm_api_url: str = "https://api.openai.com/v1/chat/completions"
+    # Gemini OpenAI-compatible endpoint works with zero extra SDKs
+    llm_api_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
     llm_api_key: str = ""
-    llm_model: str = "gpt-4o-mini"
-    vision_api_url: str = "https://api.openai.com/v1/chat/completions"
+    llm_model: str = "gemini-2.5-flash"
+    vision_api_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
     vision_api_key: str = ""
     sarvam_api_url: str = "https://api.sarvam.ai"
     sarvam_api_key: str = ""

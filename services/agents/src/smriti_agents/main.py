@@ -4,13 +4,28 @@ from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
-from smriti_agents.adapters.factory import build_llm_adapter
-from smriti_agents.adapters.interfaces import LLMAdapter, MessageChannel
+from smriti_agents.adapters.factory import (
+    build_llm_adapter,
+    build_messaging_adapter,
+    build_push_adapter,
+)
+from smriti_agents.adapters.interfaces import (
+    LLMAdapter,
+    MessageChannel,
+    MessagingAdapter,
+    PushAdapter,
+)
 from smriti_agents.clock import Clock, SystemClock
 from smriti_agents.config import Settings
+from smriti_agents.escalation import (
+    AlertRecord,
+    EscalationExecutor,
+    GuardianContact,
+    Severity,
+)
 from smriti_agents.orchestrator import Orchestrator
 from smriti_agents.state import EventRecord, GraphState, Locale, TriggerType
 
@@ -34,14 +49,44 @@ class DeliveryWebhookPayload(BaseModel):
     trace_id: str | None = None
 
 
+class CreateAlertRequest(BaseModel):
+    elder_id: str
+    type: str
+    severity: Severity
+    title: str
+    summary: str = ""
+    idempotency_key: str
+    guardians: list[GuardianContact]
+
+
+class SosRequest(BaseModel):
+    elder_id: str
+    idempotency_key: str
+    guardians: list[GuardianContact]
+    summary: str = "Emergency SOS pressed by elder. Call 112 if needed."
+
+
+class AckRequest(BaseModel):
+    guardian_user_id: str
+    guardian_name: str
+    guardians: list[GuardianContact]
+
+
 def create_app(
     settings: Settings | None = None,
     clock: Clock | None = None,
     llm: LLMAdapter | None = None,
+    push: PushAdapter | None = None,
+    messaging: MessagingAdapter | None = None,
 ) -> FastAPI:
     cfg = settings or Settings()
     clk = clock or SystemClock()
     orchestrator = Orchestrator(llm=llm or build_llm_adapter(cfg), clock=clk)
+    escalation = EscalationExecutor(
+        push=push or build_push_adapter(cfg),
+        messaging=messaging or build_messaging_adapter(cfg),
+        clock=clk,
+    )
 
     app = FastAPI(title="Smriti AI Agents Service", version="0.1.0")
 
@@ -73,6 +118,47 @@ def create_app(
             routine_now=req.routine_now,
             trace_id=req.trace_id,
         )
+
+    @app.post("/alerts", response_model=AlertRecord)
+    async def create_alert(req: CreateAlertRequest) -> AlertRecord:
+        return await escalation.trigger(
+            elder_id=req.elder_id,
+            alert_type=req.type,
+            severity=req.severity,
+            title=req.title,
+            summary=req.summary,
+            idempotency_key=req.idempotency_key,
+            guardians=req.guardians,
+        )
+
+    @app.post("/sos", response_model=AlertRecord)
+    async def sos(req: SosRequest) -> AlertRecord:
+        return await escalation.trigger(
+            elder_id=req.elder_id,
+            alert_type="sos",
+            severity="S4",
+            title="EMERGENCY SOS",
+            summary=req.summary,
+            idempotency_key=req.idempotency_key,
+            guardians=req.guardians,
+        )
+
+    @app.post("/alerts/{alert_id}/ack", response_model=AlertRecord)
+    async def ack_alert(alert_id: str, req: AckRequest) -> AlertRecord:
+        if escalation.get_alert(alert_id) is None:
+            raise HTTPException(status_code=404, detail="Alert not found")
+        return await escalation.ack(
+            alert_id=alert_id,
+            guardian_user_id=req.guardian_user_id,
+            guardian_name=req.guardian_name,
+            guardians=req.guardians,
+        )
+
+    @app.post("/alerts/{alert_id}/elder-confirm", response_model=AlertRecord)
+    async def elder_confirm(alert_id: str) -> AlertRecord:
+        if escalation.get_alert(alert_id) is None:
+            raise HTTPException(status_code=404, detail="Alert not found")
+        return await escalation.confirm_elder_ok(alert_id)
 
     @app.post("/webhooks/delivery")
     async def delivery_webhook(payload: DeliveryWebhookPayload) -> dict[str, object]:
