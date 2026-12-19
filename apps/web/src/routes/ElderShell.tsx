@@ -8,6 +8,41 @@ import {
 } from "@smriti/shared";
 import { RequireElderDevice } from "../auth/RouteGuards";
 
+interface BrowserSpeechRecognition {
+  lang: string;
+  interimResults: boolean;
+  maxAlternatives: number;
+  start: () => void;
+  stop: () => void;
+  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
+  onend: (() => void) | null;
+}
+
+type SpeechRecognitionCtor = new () => BrowserSpeechRecognition;
+
+function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
+  if (typeof window === "undefined") return null;
+  const w = window as unknown as {
+    SpeechRecognition?: SpeechRecognitionCtor;
+    webkitSpeechRecognition?: SpeechRecognitionCtor;
+  };
+  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
+}
+
+function speakReply(text: string): void {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+  try {
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = "hi-IN";
+    utter.rate = 0.95;
+    window.speechSynthesis.speak(utter);
+  } catch {
+    // Ignore TTS errors on restricted browsers
+  }
+}
+
 function ElderHome({ reminderState }: { reminderState: ReminderState }) {
   return (
     <main className="my-6 space-y-5">
@@ -88,13 +123,18 @@ function ElderConversationScreen({
   lastReply,
   showTranscript,
   onToggleTranscript,
-  transcript
+  transcript,
+  onSendText,
+  sttNotice
 }: {
   lastReply: string;
   showTranscript: boolean;
   onToggleTranscript: () => void;
   transcript: Array<{ role: "elder" | "saathi"; text: string }>;
+  onSendText: (text: string) => void;
+  sttNotice: string | null;
 }) {
+  const [typed, setTyped] = useState("");
   return (
     <main className="my-6 space-y-4">
       <section className="rounded-2xl bg-white border-2 border-teal-700 p-5 space-y-3">
@@ -110,6 +150,36 @@ function ElderConversationScreen({
         </div>
 
         <p className="text-xl text-stone-900 bg-amber-50 rounded-xl p-4">{lastReply}</p>
+
+        {sttNotice && (
+          <p role="status" className="text-base text-amber-950 bg-amber-100 rounded-xl p-3">
+            {sttNotice}
+          </p>
+        )}
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!typed.trim()) return;
+            onSendText(typed.trim());
+            setTyped("");
+          }}
+          className="flex gap-2"
+        >
+          <input
+            aria-label="Poochiye ya likhein"
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+            placeholder="Yahan likhein (e.g. seene mein dard)"
+            className="flex-1 min-h-[52px] rounded-xl border border-stone-300 px-3 text-lg"
+          />
+          <button
+            type="submit"
+            className="min-h-[52px] px-5 rounded-xl bg-teal-700 text-white text-lg font-bold"
+          >
+            Bhejein
+          </button>
+        </form>
 
         {showTranscript && (
           <ul className="space-y-2 text-lg" aria-label="Conversation transcript">
@@ -143,9 +213,11 @@ export function ElderShell() {
     typeof navigator === "undefined" ? true : navigator.onLine
   );
   const [listening, setListening] = useState(false);
+  const [sttNotice, setSttNotice] = useState<string | null>(null);
   const [showTranscript, setShowTranscript] = useState(true);
   const [lastReply, setLastReply] = useState("Namaste! Main Saathi hoon. Boliye, kya madad karoon?");
   const [transcript, setTranscript] = useState<Array<{ role: "elder" | "saathi"; text: string }>>([]);
+  const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
 
   // SOS 2-second hold-to-cancel countdown (SPEC R-7.6)
   const [sosPending, setSosPending] = useState(false);
@@ -171,23 +243,101 @@ export function ElderShell() {
     setReminderState((prev) => transitionReminderState(prev, { type: "ACKNOWLEDGE" }).nextState);
   };
 
-  const handleMicPress = async () => {
-    setListening(true);
-    const spoken = await stt.transcribe(new Uint8Array([1, 2, 3]), "hi");
-    const reply = await llm.generate({
-      systemPrompt: "saathi",
-      userMessage: spoken.text,
-      locale: "hi"
-    });
-    await stt.synthesize(reply.text, "hi");
-    setLastReply(reply.text);
+  const handleUtterance = async (text: string) => {
+    let replyText = "";
+    const agentsUrl = (import.meta.env.VITE_AGENTS_BASE_URL as string | undefined)?.trim();
+    if (agentsUrl && typeof fetch !== "undefined") {
+      try {
+        const res = await fetch(`${agentsUrl.replace(/\/+$/, "")}/orchestrate`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            elder_id: "20000000-0000-0000-0000-000000000001",
+            trigger: "elder_utterance",
+            text,
+            locale: "hi"
+          })
+        });
+        if (res.ok) {
+          const data = (await res.json()) as {
+            reply_text?: string;
+            interrupted_by_safety?: boolean;
+            safety_verdict?: { severity?: string };
+          };
+          replyText = data.reply_text ?? "";
+          if (data.interrupted_by_safety && data.safety_verdict?.severity === "S4") {
+            setSosSent(true);
+          }
+        }
+      } catch {
+        // Backend offline -> fall back to local mock reply
+      }
+    }
+    if (!replyText) {
+      const reply = await llm.generate({
+        systemPrompt: "saathi",
+        userMessage: text,
+        locale: "hi"
+      });
+      replyText = reply.text;
+    }
+    speakReply(replyText);
+    setLastReply(replyText);
     setTranscript((prev) => [
       ...prev,
-      { role: "elder", text: spoken.text },
-      { role: "saathi", text: reply.text }
+      { role: "elder", text },
+      { role: "saathi", text: replyText }
     ]);
-    setListening(false);
     navigate("/elder/chat");
+  };
+
+  const handleMicPress = async () => {
+    if (listening && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setListening(false);
+      return;
+    }
+
+    const Ctor = getSpeechRecognitionCtor();
+    if (!Ctor) {
+      // Fallback for browsers without Web Speech API (and unit tests)
+      setListening(true);
+      setSttNotice("Browser mic STT unavailable — fallback demo voice input used.");
+      const spoken = await stt.transcribe(new Uint8Array([1, 2, 3]), "hi");
+      await handleUtterance(spoken.text);
+      setListening(false);
+      return;
+    }
+
+    try {
+      const rec = new Ctor();
+      rec.lang = "hi-IN";
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      recognitionRef.current = rec;
+      setSttNotice("Sun raha hoon... Hindi ya English mein bolein.");
+      setListening(true);
+
+      rec.onresult = (event) => {
+        const spokenText = event.results[0]?.[0]?.transcript?.trim() ?? "";
+        if (spokenText) {
+          setSttNotice(null);
+          void handleUtterance(spokenText);
+        }
+      };
+      rec.onerror = (event) => {
+        setSttNotice(`Mic/STT error: ${event.error}. Neeche likh kar bhej sakte hain.`);
+        setListening(false);
+      };
+      rec.onend = () => {
+        setListening(false);
+      };
+      rec.start();
+      navigate("/elder/chat");
+    } catch {
+      setSttNotice("Mic start nahi hua. Browser mic permission allow karein ya neeche likhein.");
+      setListening(false);
+    }
   };
 
   const handleSosTap = () => {
@@ -280,6 +430,8 @@ export function ElderShell() {
                 showTranscript={showTranscript}
                 onToggleTranscript={() => setShowTranscript((v) => !v)}
                 transcript={transcript}
+                onSendText={(txt) => void handleUtterance(txt)}
+                sttNotice={sttNotice}
               />
             }
           />
