@@ -1,0 +1,15 @@
+{
+  "appId": "com.smriti.elder",
+  "appName": "Smriti Saathi",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https",
+    "cleartext": false
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_smriti",
+      "sound": "dawai_reminder_hi.wav"
+    }
+  }
+}
