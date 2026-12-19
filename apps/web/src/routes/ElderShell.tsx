@@ -539,6 +539,8 @@ export function ElderShell() {
           if (data.interrupted_by_safety && data.safety_verdict?.severity === "S4") {
             send("symptom");
             setSosSent(true);
+          } else if (data.interrupted_by_safety && data.safety_verdict?.severity === "S3") {
+            send("urgent");
           }
         }
       } catch {

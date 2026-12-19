@@ -9,11 +9,13 @@ from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 
 from smriti_agents.adapters.interfaces import LLMAdapter, LLMRequest
+from smriti_agents.adapters.live import AdapterError
 from smriti_agents.clock import Clock, SystemClock
 from smriti_agents.health import run_health_agent
+from smriti_agents.saathi import check_saathi_guardrail
 from smriti_agents.safety import classify_safety_rules, merge_safety_verdicts
 from smriti_agents.state import (
     AGENT_TOOL_ALLOWLIST,
@@ -152,7 +154,7 @@ class Orchestrator:
                 reason=payload.reason,
                 deterministic=False,
             )
-        except (TimeoutError, ValidationError, json.JSONDecodeError, ValueError):
+        except (AdapterError, TimeoutError, ValueError, KeyError, IndexError):
             return _rule_intent_fallback(state.text)
 
     async def run(
@@ -175,11 +177,14 @@ class Orchestrator:
             trace_id=trace_id or f"tr-{uuid4().hex[:12]}",
         )
 
-        # SPEC R-4.2: Run safety_classify IN PARALLEL with intent routing
-        safety_verdict, route_decision = await asyncio.gather(
-            self._classify_safety(state),
-            self._route_intent(state),
-        )
+        # An emergency must never wait for a model round trip.
+        safety_verdict = await self._classify_safety(state)
+        if safety_verdict.is_interrupt:
+            route_decision = RouteDecision(
+                agent="safety", confidence=1.0, reason="safety_interrupt", deterministic=True
+            )
+        else:
+            route_decision = await self._route_intent(state)
         state.safety_verdict = safety_verdict
         state.route = route_decision
 
@@ -212,10 +217,9 @@ class Orchestrator:
                 )
             )
             state.reply_text = (
-                "Ghabraiye mat, main abhi aapke family ko turant bula raha hoon. "
-                "Emergency mein 112."
+                "Emergency mein 112 par call karein. Parivar se turant sampark karein."
                 if sev == "S4"
-                else "Aap theek hain? Main aapke parivar ko soochit kar raha hoon."
+                else "Aap theek hain? Apne parivar se baat karein."
             )
             state.events.append(
                 EventRecord(
@@ -290,8 +294,12 @@ class Orchestrator:
                     timeout=LLM_TIMEOUT_SECONDS,
                 )
                 state.reply_text = resp.text
-            except TimeoutError:
-                state.reply_text = "Main aapke saath hoon. Kripya thodi der baad dobara batayein."
+            except (AdapterError, TimeoutError, KeyError, ValueError, IndexError):
+                state.reply_text = check_saathi_guardrail(state.text) or (
+                    "नमस्ते! मैं साथी हूँ। आज आपका दिन कैसा रहा?"
+                    if re.search(r"namaste|नमस्ते|hello", state.text, re.I)
+                    else "अभी बातचीत की सेवा उपलब्ध नहीं है। कृपया थोड़ी देर बाद प्रयास करें।"
+                )
 
         state.events.append(
             EventRecord(

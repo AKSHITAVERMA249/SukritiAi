@@ -202,10 +202,10 @@ class LiveSttTtsAdapter(SttTtsAdapter):
                 "sarvam-tts",
                 f"{self._s.sarvam_api_url.rstrip('/')}/text-to-speech",
                 json_body={
-                    "inputs": [text],
+                    "text": text,
                     "target_language_code": lang_code,
-                    "speaker": "anushka",
-                    "model": "bulbul:v2",
+                    "speaker": "shubh",
+                    "model": "bulbul:v3",
                 },
                 headers={"api-subscription-key": self._s.sarvam_api_key},
                 timeout_s=20.0,

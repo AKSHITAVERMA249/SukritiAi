@@ -6,7 +6,7 @@ import {
 import type { GuardianLiveSnapshot, LiveAlertRow } from "./liveData";
 import { getSupabaseClient } from "./supabase";
 
-const kinds = ["reset", "due", "advance", "sos", "symptom", "wrong", "match", "other",
+const kinds = ["reset", "due", "advance", "sos", "symptom", "urgent", "wrong", "match", "other",
   "photo", "refill", "report", "confirm", "ack", "ack_secondary", "resolve", "privacy",
   "signal", "ack_dose", "low", "uncertain"] as const;
 type Kind = typeof kinds[number];
@@ -89,6 +89,7 @@ export function project(actions: Action[]) {
         units = Math.max(0, units - 1);
         record(kind === "confirm" ? "Intake confirmed by guardian" : "Intake reported by elder");
         break;
+      case "urgent": record("Urgent wellbeing check", "S3"); break;
       case "sos":
       case "symptom":
         ring = "";
