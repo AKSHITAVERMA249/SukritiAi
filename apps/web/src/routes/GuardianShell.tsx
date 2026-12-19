@@ -410,7 +410,7 @@ export function GuardianShell() {
                             <p className="font-semibold text-red-900">
                               {a.severity} · {a.title} ({a.status})
                             </p>
-                            <p className="text-xs text-red-800">{a.summary_en ?? a.created_at}</p>
+                            <p className="text-xs text-red-800">{a.summary_en ?? new Date(a.created_at).toLocaleString("en-IN", {timeZone:"Asia/Kolkata"}) + " IST"}</p>
                           </div>
                           {!supabaseReady && a.status === "acked" &&
                             <button className="underline" onClick={() => send("resolve",a.id)}>Resolve</button>}

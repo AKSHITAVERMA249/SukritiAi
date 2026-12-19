@@ -1,30 +1,19 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "services": {
-    "api": {
-      "root": "api",
-      "framework": "fastapi"
-    },
-    "web": {
-      "root": "apps/web",
-      "framework": "vite",
-      "installCommand": "cd ../.. && pnpm install",
-      "buildCommand": "cd ../.. && pnpm --filter @smriti/shared build && pnpm --filter @smriti/web build",
-      "outputDirectory": "dist"
+  "framework": null,
+  "installCommand": "pnpm install --frozen-lockfile",
+  "buildCommand": "pnpm --filter @smriti/shared build && pnpm --filter @smriti/web build",
+  "outputDirectory": "apps/web/dist",
+  "functions": {
+    "api/index.py": {
+      "includeFiles": "services/agents/{src/smriti_agents/**,prompts/**}"
     }
   },
   "rewrites": [
-    {
-      "source": "/api/(.*)",
-      "destination": {
-        "service": "api"
-      }
-    },
-    {
-      "source": "/(.*)",
-      "destination": {
-        "service": "web"
-      }
-    }
+    { "source": "/api/:path*", "destination": "/api/index" },
+    { "source": "/elder/:path*", "destination": "/index.html" },
+    { "source": "/guardian/:path*", "destination": "/index.html" },
+    { "source": "/login", "destination": "/index.html" },
+    { "source": "/demo", "destination": "/index.html" }
   ]
 }

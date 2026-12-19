@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import {
   MockLLMAdapter,
-  MockSttTtsAdapter,
+
   transitionReminderState,
   type ReminderState
 } from "@smriti/shared";
@@ -338,7 +338,7 @@ export function ElderShell() {
   const navigate = useNavigate();
   const location = useLocation();
   const llm = useMemo(() => new MockLLMAdapter(), []);
-  const stt = useMemo(() => new MockSttTtsAdapter(), []);
+
 
   const [reminderState, setReminderState] = useState<ReminderState>("sent");
   const [online, setOnline] = useState<boolean>(
@@ -468,6 +468,12 @@ export function ElderShell() {
 
   useEffect(() => {
     return () => {
+      recognitionRef.current?.stop();
+      const recording = mediaRecorderRef.current;
+      if (recording) {
+        recording.onstop = null;
+        recording.stream.getTracks().forEach(track => track.stop());
+      }
       if (sosTimer.current) window.clearTimeout(sosTimer.current);
       if (alarmTickRef.current) window.clearInterval(alarmTickRef.current);
       if (alarmRepeatRef.current) window.clearInterval(alarmRepeatRef.current);
@@ -578,7 +584,7 @@ export function ElderShell() {
       typeof navigator !== "undefined" &&
       navigator.mediaDevices &&
       typeof navigator.mediaDevices.getUserMedia === "function" &&
-      typeof MediaRecorder !== "undefined"
+      !getSpeechRecognitionCtor() && typeof MediaRecorder !== "undefined"
     ) {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -611,7 +617,11 @@ export function ElderShell() {
               if (!res.ok) {
                 throw new Error(`HTTP ${res.status}`);
               }
-              const data = (await res.json()) as { transcript?: string };
+              const data = (await res.json()) as { transcript?: string; provider?: string };
+              if (data.provider === "mock") {
+                setSttNotice("आवाज़ की सेवा उपलब्ध नहीं है। कृपया अपना सवाल लिखें।");
+                return;
+              }
               const text = data.transcript?.trim() ?? "";
               if (!text) {
                 setSttNotice("Awaaz clear nahi aayi. Dobara try karein ya neeche likhein.");
@@ -633,14 +643,11 @@ export function ElderShell() {
       }
     }
 
-    // Fallback for browsers without MediaRecorder (e.g., jsdom tests)
+    // Prefer browser recognition when available to avoid depending on hosted transcription.
     const Ctor = getSpeechRecognitionCtor();
     if (!Ctor) {
-      setListening(true);
-      setSttNotice("Browser mic STT unavailable — fallback demo voice input used.");
-      const spoken = await stt.transcribe(new Uint8Array([1, 2, 3]), "hi");
-      await handleUtterance(spoken.text);
-      setListening(false);
+      setSttNotice("माइक उपलब्ध नहीं है। अपना सवाल लिखें।");
+      navigate("/elder/chat");
       return;
     }
 

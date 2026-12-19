@@ -57,10 +57,10 @@ describe("M8: Elder app (/elder)", () => {
     }
   });
 
-  it("voice-first mic press transcribes via mock adapter and shows Saathi reply", async () => {
+  it("offers typing when speech input is unavailable", async () => {
     renderElder("/elder");
     fireEvent.click(screen.getByRole("button", { name: /boliye/i }));
-    expect(await screen.findByText(/maine dawai le li hai/i)).toBeInTheDocument();
+    expect(await screen.findByText(/माइक उपलब्ध नहीं है/)).toBeInTheDocument();
   });
 
   it("SOS shows demo status after 2s window and supports cancel", () => {
