@@ -1,18 +1,15 @@
-# PLAN.md — Milestone M3: Auth, Roles, Device Session
+# PLAN.md — Milestone M4: Onboarding Wizard (6 Steps)
 
 ## Files to create/change
-1. `packages/shared/src/auth.ts` — Role capability helpers (`hasMinRole`, `canEditCareSetup`, `canViewAlerts`, `canManageMembers`, `canManageNotes`), Zod schemas (`InviteMemberSchema`, `DeviceSessionSchema`), `buildElderPairingUrl`, `buildMemberAuditEntry`.
-2. `packages/shared/src/index.ts` — Export `./auth.js`.
-3. `packages/shared/src/__tests__/auth.test.ts` — Unit tests for role hierarchy (R-2.1), invite validation, pairing URL, and audit entry creation.
-4. `apps/web/src/auth/AuthContext.tsx` — Guardian auth (email/phone OTP flow), elder device-session pairing, member invite/role/removal with immediate access revocation, and `audit_log` tracking (backed by localStorage/BroadcastChannel in `DEMO=1`, ready for Supabase Auth/Realtime when `DEMO=0`).
-5. `apps/web/src/auth/RouteGuards.tsx` — `RequireGuardianAuth`, `RequireGuardianRole`, `RequireElderDevice`.
-6. `apps/web/src/routes/LoginPage.tsx` — Guardian email/phone OTP login UI (+ Demo role switcher when `DEMO=1`).
-7. `apps/web/src/routes/ElderPairPage.tsx` — Exchanges owner-generated pairing link (`/elder/pair/:token`) into login-less elder device session (R-2.2).
-8. `apps/web/src/routes/MembersAndPairingPanel.tsx` — Owner-only guardian invite (role + escalation order), remove guardian, elder QR/link generator + revoke, and audit log viewer.
-9. `apps/web/src/routes/ElderShell.tsx`, `apps/web/src/routes/GuardianShell.tsx`, `apps/web/src/App.tsx` — Wire auth provider, route guards, and role-aware UI.
-10. `apps/web/src/__tests__/auth.test.tsx` — Component/integration tests covering every M3 acceptance criterion.
+1. `packages/shared/src/onboarding.ts` — Zod schemas for all 6 SPEC §3 onboarding steps (Guardian account, Elder profile + Face enrollment stub for M9A, Routine with derived quiet hours, Medicines with R-6.1 validation requiring ≥1 pill photo + ≥1 strip/box photo for `critical`, Saathi profile, Consents & controls), `deriveQuietHours(wakeTime, sleepTime)`, `buildOnboardingCompletionBundle()` (builds core profile, routine, schedules, stock, saathi seed, consents, `onboarding_completed` event), and `bumpProfileVersion()` (R-3.2).
+2. `packages/shared/src/index.ts` — Export `./onboarding.js`.
+3. `packages/shared/src/__tests__/onboarding.test.ts` — Unit tests for R-6.1 validation, quiet-hours derivation, R-3.1 completion bundle, and R-3.2 profile_version bump.
+4. `scripts/demo-seed.mjs` — `pnpm demo:seed` script that generates `supabase/seed.demo.json` (and prints summary) with an equivalent dataset matching the 6-step wizard.
+5. `package.json` — Wire `"demo:seed": "node scripts/demo-seed.mjs"`.
+6. `apps/web/src/routes/OnboardingWizard.tsx` — Resumable 6-step wizard (localStorage draft persisted on every edit so refresh resumes mid-wizard), Hindi/English UI toggle, photo metadata upload (private bucket path convention `<elder_id>/<file>`), Face enrollment stub labelled for M9A, inline validation errors, completion summary showing `profile_version`, `onboarding_completed` event, and post-completion edit bump.
+7. `apps/web/src/routes/GuardianShell.tsx` — Add `/guardian/onboarding` route & navigation tab (owner-only).
+8. `apps/web/src/__tests__/onboarding.test.tsx` — Tests covering 6-step completion, mid-wizard refresh resume, R-6.1 validation error on critical medicine without photos, Hindi/English toggle, and post-completion edit bumping `profile_version`.
 
 ## Risks & safest defaults
-- No live Supabase Auth server locally → keep full interactive state inside `AuthContext` under `DEMO=1` with `BroadcastChannel` for cross-tab session revocation simulation; swap cleanly to Supabase client when `DEMO=0`.
-- Elder device session must never show settings → `ElderShell` renders no navigation to `/guardian` or settings routes.
-- Never hardcode secrets or store service role keys in client code.
+- No live Supabase Storage locally → represent uploaded photos as validated private-bucket paths (`elder-photos/<elder_id>/...`, `medicine-photos/<elder_id>/...`) without persisting raw face frames.
+- Face enrollment (SPEC §6.3b) belongs to M9A → display an explicit stub card explaining separate biometric consent and 5-capture enrollment will activate in M9A.

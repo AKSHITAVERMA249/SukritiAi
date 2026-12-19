@@ -3,6 +3,7 @@ import { canEditCareSetup, canViewAlerts } from "@smriti/shared";
 import { useAuth } from "../auth/AuthContext";
 import { RequireGuardianAuth, RequireGuardianRole } from "../auth/RouteGuards";
 import { MembersAndPairingPanel } from "./MembersAndPairingPanel";
+import { OnboardingWizard } from "./OnboardingWizard";
 
 function GuardianOverview() {
   const { currentRole } = useAuth();
@@ -98,6 +99,16 @@ export function GuardianShell() {
           >
             Care Setup & Access
           </Link>
+          <Link
+            to="/guardian/onboarding"
+            className={`py-3 border-b-2 ${
+              location.pathname.startsWith("/guardian/onboarding")
+                ? "border-teal-700 font-semibold text-teal-900"
+                : "border-transparent text-stone-600"
+            }`}
+          >
+            Onboarding
+          </Link>
         </nav>
 
         <main className="max-w-5xl mx-auto p-6">
@@ -121,6 +132,14 @@ export function GuardianShell() {
               element={
                 <RequireGuardianRole minRole="owner" featureLabel="Care Setup & Member Management">
                   <MembersAndPairingPanel />
+                </RequireGuardianRole>
+              }
+            />
+            <Route
+              path="onboarding"
+              element={
+                <RequireGuardianRole minRole="owner" featureLabel="Care Onboarding Wizard">
+                  <OnboardingWizard />
                 </RequireGuardianRole>
               }
             />
