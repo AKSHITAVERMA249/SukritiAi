@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Smriti AI Activity Helper (Optional)",
+  "version": "0.1.0",
+  "description": "Optional desktop helper for consent-gated coarse health-query classification (no raw URLs or queries sent).",
+  "permissions": [],
+  "background": {
+    "service_worker": "dist/background.js",
+    "type": "module"
+  }
+}

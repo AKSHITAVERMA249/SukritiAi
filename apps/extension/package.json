@@ -1,0 +1,15 @@
+{
+  "name": "@smriti/extension",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "tsc -p tsconfig.json --noEmit",
+    "test": "echo \"Extension tests will be added in M13 (optional)\""
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2"
+  }
+}

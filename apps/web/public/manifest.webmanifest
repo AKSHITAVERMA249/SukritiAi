@@ -1,0 +1,9 @@
+{
+  "name": "Smriti AI (SUKRIti AI)",
+  "short_name": "Smriti AI",
+  "start_url": "/elder",
+  "display": "standalone",
+  "background_color": "#fafaf9",
+  "theme_color": "#0f766e",
+  "lang": "hi"
+}

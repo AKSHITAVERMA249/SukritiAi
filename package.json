@@ -1,0 +1,20 @@
+{
+  "name": "smriti-ai",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Smriti AI (SUKRIti AI) — Multi-agent AI companion and elderly-care system",
+  "packageManager": "pnpm@12.29.0",
+  "scripts": {
+    "dev": "pnpm --filter @smriti/web dev",
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "lint": "pnpm -r lint",
+    "typecheck": "pnpm -r typecheck",
+    "e2e": "echo \"Playwright e2e will be added in M3/M8\"",
+    "demo:seed": "echo \"Demo seed script will be added in M4\"",
+    "agents:test": "cd services/agents && uv run pytest && uv run ruff check . && uv run mypy ."
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2"
+  }
+}
