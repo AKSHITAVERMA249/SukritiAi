@@ -82,10 +82,13 @@ def test_live_adapters_contract_and_retry() -> None:
             return httpx.Response(
                 200, json={"choices": [{"message": {"content": "Namaste ji"}}]}
             )
-        if "speech-to-text" in str(request.url):
-            return httpx.Response(200, json={"transcript": "Maine dawai le li"})
+        if "generateContent" in str(request.url):
+            return httpx.Response(
+                200,
+                json={"candidates": [{"content": {"parts": [{"text": "Maine dawai le li"}]}}]},
+            )
         if "text-to-speech" in str(request.url):
-            return httpx.Response(200, json={"audio": "BASE64AUDIO"})
+            return httpx.Response(200, json={"audios": ["U0FSVkFNX1dBVg=="]})
         if "graph.facebook.com" in str(request.url):
             assert request.headers["Idempotency-Key"] == "wa-1"
             return httpx.Response(200, json={"id": "wamid.123"})
@@ -108,7 +111,7 @@ def test_live_adapters_contract_and_retry() -> None:
 
             stt = LiveSttTtsAdapter(s, client)
             assert await stt.transcribe(b"abc", "hi") == "Maine dawai le li"
-            assert await stt.synthesize("hi", "hi") == b"BASE64AUDIO"
+            assert await stt.synthesize("hi", "hi") == b"SARVAM_WAV"
 
             receipt = await LiveMessagingAdapter(s, client).send(
                 OutboundMessage(

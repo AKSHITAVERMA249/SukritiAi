@@ -30,6 +30,42 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 }
 
+function getAgentsBaseUrl(): string {
+  const raw = (import.meta.env.VITE_AGENTS_BASE_URL as string | undefined)?.trim();
+  return (raw || "http://127.0.0.1:8000").replace(/\/+$/, "");
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const result = typeof reader.result === "string" ? reader.result : "";
+      const comma = result.indexOf(",");
+      resolve(comma >= 0 ? result.slice(comma + 1) : result);
+    };
+    reader.onerror = () => reject(new Error("audio_read_failed"));
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function playSarvamTts(text: string): Promise<boolean> {
+  try {
+    const res = await fetch(`${getAgentsBaseUrl()}/tts`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, locale: "hi" })
+    });
+    if (!res.ok) return false;
+    const data = (await res.json()) as { audio_base64?: string; mime_type?: string; provider?: string };
+    if (!data.audio_base64 || data.provider === "mock") return false;
+    const audio = new Audio(`data:${data.mime_type ?? "audio/wav"};base64,${data.audio_base64}`);
+    await audio.play();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function speakReply(text: string): void {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
   try {
@@ -218,6 +254,8 @@ export function ElderShell() {
   const [lastReply, setLastReply] = useState("Namaste! Main Saathi hoon. Boliye, kya madad karoon?");
   const [transcript, setTranscript] = useState<Array<{ role: "elder" | "saathi"; text: string }>>([]);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
 
   // SOS 2-second hold-to-cancel countdown (SPEC R-7.6)
   const [sosPending, setSosPending] = useState(false);
@@ -281,7 +319,10 @@ export function ElderShell() {
       });
       replyText = reply.text;
     }
-    speakReply(replyText);
+    const playedSarvam = await playSarvamTts(replyText);
+    if (!playedSarvam) {
+      speakReply(replyText);
+    }
     setLastReply(replyText);
     setTranscript((prev) => [
       ...prev,
@@ -292,15 +333,81 @@ export function ElderShell() {
   };
 
   const handleMicPress = async () => {
+    // Stop active MediaRecorder -> send recorded audio to backend Gemini /stt
+    if (listening && mediaRecorderRef.current) {
+      mediaRecorderRef.current.stop();
+      setListening(false);
+      return;
+    }
     if (listening && recognitionRef.current) {
       recognitionRef.current.stop();
       setListening(false);
       return;
     }
 
+    // Primary path: MediaRecorder -> FastAPI /stt (Gemini) -> /orchestrate -> /tts (Sarvam)
+    if (
+      typeof navigator !== "undefined" &&
+      navigator.mediaDevices &&
+      typeof navigator.mediaDevices.getUserMedia === "function" &&
+      typeof MediaRecorder !== "undefined"
+    ) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const recorder = new MediaRecorder(stream);
+        audioChunksRef.current = [];
+        mediaRecorderRef.current = recorder;
+        setSttNotice("Record ho raha hai... bolkar dobara 'Sun raha...' dabayein.");
+        setListening(true);
+        navigate("/elder/chat");
+
+        recorder.ondataavailable = (ev) => {
+          if (ev.data.size > 0) audioChunksRef.current.push(ev.data);
+        };
+        recorder.onstop = () => {
+          stream.getTracks().forEach((t) => t.stop());
+          void (async () => {
+            try {
+              const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || "audio/webm" });
+              const audioBase64 = await blobToBase64(blob);
+              setSttNotice("Gemini STT se transcript ban raha hai...");
+              const res = await fetch(`${getAgentsBaseUrl()}/stt`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  audio_base64: audioBase64,
+                  mime_type: blob.type || "audio/webm",
+                  locale: "hi"
+                })
+              });
+              if (!res.ok) {
+                throw new Error(`HTTP ${res.status}`);
+              }
+              const data = (await res.json()) as { transcript?: string };
+              const text = data.transcript?.trim() ?? "";
+              if (!text) {
+                setSttNotice("Awaaz clear nahi aayi. Dobara try karein ya neeche likhein.");
+                return;
+              }
+              setSttNotice(null);
+              await handleUtterance(text);
+            } catch {
+              setSttNotice("Backend /stt reachable nahi hai. Neeche likh kar bhej sakte hain.");
+            }
+          })();
+        };
+        recorder.start();
+        return;
+      } catch {
+        setSttNotice("Mic permission denied. Neeche likh kar bhej sakte hain.");
+        setListening(false);
+        return;
+      }
+    }
+
+    // Fallback for browsers without MediaRecorder (e.g., jsdom tests)
     const Ctor = getSpeechRecognitionCtor();
     if (!Ctor) {
-      // Fallback for browsers without Web Speech API (and unit tests)
       setListening(true);
       setSttNotice("Browser mic STT unavailable — fallback demo voice input used.");
       const spoken = await stt.transcribe(new Uint8Array([1, 2, 3]), "hi");
@@ -317,7 +424,6 @@ export function ElderShell() {
       recognitionRef.current = rec;
       setSttNotice("Sun raha hoon... Hindi ya English mein bolein.");
       setListening(true);
-
       rec.onresult = (event) => {
         const spokenText = event.results[0]?.[0]?.transcript?.trim() ?? "";
         if (spokenText) {

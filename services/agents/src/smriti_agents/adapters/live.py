@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 
 import httpx
@@ -95,7 +96,11 @@ class LiveLLMAdapter(LLMAdapter):
         headers = {"Authorization": f"Bearer {self._s.llm_api_key}"}
         async with _use_client(self._client) as client:
             resp = await _post_with_retry(
-                client, "llm", self._s.llm_api_url, json_body=payload, headers=headers,
+                client,
+                "llm",
+                self._s.llm_api_url,
+                json_body=payload,
+                headers=headers,
                 timeout_s=request.timeout_s,
             )
         data = resp.json()
@@ -136,7 +141,11 @@ class LiveVisionAdapter(VisionAdapter):
         headers = {"Authorization": f"Bearer {self._s.vision_api_key}"}
         async with _use_client(self._client) as client:
             resp = await _post_with_retry(
-                client, "vision", self._s.vision_api_url, json_body=payload, headers=headers,
+                client,
+                "vision",
+                self._s.vision_api_url,
+                json_body=payload,
+                headers=headers,
                 timeout_s=30.0,
             )
         raw = json.loads(str(resp.json()["choices"][0]["message"]["content"]))
@@ -144,23 +153,45 @@ class LiveVisionAdapter(VisionAdapter):
 
 
 class LiveSttTtsAdapter(SttTtsAdapter):
+    """Hybrid voice adapter: Gemini STT (multimodal audio) + Sarvam AI TTS."""
+
     def __init__(self, settings: Settings, client: httpx.AsyncClient | None = None) -> None:
         self._s = settings
         self._client = client
 
-    async def transcribe(self, audio_bytes: bytes, locale: Locale) -> str:
-        _require_key("sarvam-stt", self._s.sarvam_api_key)
-        lang_code = "en-IN" if locale == "en" else "hi-IN"
+    async def transcribe(
+        self,
+        audio_bytes: bytes,
+        locale: Locale,
+        mime_type: str = "audio/webm",
+    ) -> str:
+        _require_key("gemini-stt", self._s.llm_api_key)
+        url = (
+            f"https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{self._s.llm_model}:generateContent?key={self._s.llm_api_key}"
+        )
+        encoded = base64.b64encode(audio_bytes).decode("ascii")
+        payload: dict[str, object] = {
+            "contents": [
+                {
+                    "parts": [
+                        {
+                            "text": (
+                                "Transcribe this spoken audio verbatim in Hindi, Hinglish, "
+                                "or English. Return only the transcript text."
+                            )
+                        },
+                        {"inline_data": {"mime_type": mime_type, "data": encoded}},
+                    ]
+                }
+            ]
+        }
         async with _use_client(self._client) as client:
             resp = await _post_with_retry(
-                client,
-                "sarvam-stt",
-                f"{self._s.sarvam_api_url.rstrip('/')}/speech-to-text",
-                json_body={"language_code": lang_code, "size": len(audio_bytes)},
-                headers={"api-subscription-key": self._s.sarvam_api_key},
-                timeout_s=20.0,
+                client, "gemini-stt", url, json_body=payload, headers={}, timeout_s=25.0
             )
-        return str(resp.json()["transcript"])
+        data = resp.json()
+        return str(data["candidates"][0]["content"]["parts"][0]["text"]).strip()
 
     async def synthesize(self, text: str, locale: Locale) -> bytes:
         _require_key("sarvam-tts", self._s.sarvam_api_key)
@@ -170,11 +201,20 @@ class LiveSttTtsAdapter(SttTtsAdapter):
                 client,
                 "sarvam-tts",
                 f"{self._s.sarvam_api_url.rstrip('/')}/text-to-speech",
-                json_body={"inputs": [text], "target_language_code": lang_code},
+                json_body={
+                    "inputs": [text],
+                    "target_language_code": lang_code,
+                    "speaker": "anushka",
+                    "model": "bulbul:v2",
+                },
                 headers={"api-subscription-key": self._s.sarvam_api_key},
                 timeout_s=20.0,
             )
-        return str(resp.json()["audio"]).encode()
+        data = resp.json()
+        audios = data.get("audios")
+        if isinstance(audios, list) and audios:
+            return base64.b64decode(str(audios[0]))
+        return str(data.get("audio", "")).encode()
 
 
 class LiveMessagingAdapter(MessagingAdapter):
@@ -210,8 +250,13 @@ class LiveMessagingAdapter(MessagingAdapter):
 
         async with _use_client(self._client) as client:
             resp = await _post_with_retry(
-                client, provider, url, json_body=body, headers=headers,
-                idempotency_key=message.idempotency_key, timeout_s=15.0,
+                client,
+                provider,
+                url,
+                json_body=body,
+                headers=headers,
+                idempotency_key=message.idempotency_key,
+                timeout_s=15.0,
             )
         msg_id = str(resp.json().get("id", message.idempotency_key))
         return DeliveryReceipt(

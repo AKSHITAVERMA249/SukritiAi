@@ -2,22 +2,27 @@
 
 from __future__ import annotations
 
+import base64
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from smriti_agents.adapters.factory import (
     build_llm_adapter,
     build_messaging_adapter,
     build_push_adapter,
+    build_stt_tts_adapter,
 )
 from smriti_agents.adapters.interfaces import (
     LLMAdapter,
     MessageChannel,
     MessagingAdapter,
     PushAdapter,
+    SttTtsAdapter,
 )
+from smriti_agents.adapters.live import AdapterError, LiveSttTtsAdapter
 from smriti_agents.clock import Clock, SystemClock
 from smriti_agents.config import Settings
 from smriti_agents.escalation import (
@@ -72,16 +77,29 @@ class AckRequest(BaseModel):
     guardians: list[GuardianContact]
 
 
+class SttRequest(BaseModel):
+    audio_base64: str
+    mime_type: str = "audio/webm"
+    locale: Locale = "hi"
+
+
+class TtsRequest(BaseModel):
+    text: str
+    locale: Locale = "hi"
+
+
 def create_app(
     settings: Settings | None = None,
     clock: Clock | None = None,
     llm: LLMAdapter | None = None,
     push: PushAdapter | None = None,
     messaging: MessagingAdapter | None = None,
+    stt_tts: SttTtsAdapter | None = None,
 ) -> FastAPI:
     cfg = settings or Settings()
     clk = clock or SystemClock()
     orchestrator = Orchestrator(llm=llm or build_llm_adapter(cfg), clock=clk)
+    voice = stt_tts or build_stt_tts_adapter(cfg)
     escalation = EscalationExecutor(
         push=push or build_push_adapter(cfg),
         messaging=messaging or build_messaging_adapter(cfg),
@@ -89,6 +107,12 @@ def create_app(
     )
 
     app = FastAPI(title="Smriti AI Agents Service", version="0.1.0")
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
     @app.get("/health")
     async def health() -> dict[str, object]:
@@ -159,6 +183,31 @@ def create_app(
         if escalation.get_alert(alert_id) is None:
             raise HTTPException(status_code=404, detail="Alert not found")
         return await escalation.confirm_elder_ok(alert_id)
+
+    @app.post("/stt")
+    async def stt_endpoint(req: SttRequest) -> dict[str, str]:
+        try:
+            audio_bytes = base64.b64decode(req.audio_base64)
+            if isinstance(voice, LiveSttTtsAdapter):
+                transcript = await voice.transcribe(audio_bytes, req.locale, req.mime_type)
+            else:
+                transcript = await voice.transcribe(audio_bytes, req.locale)
+            provider = "gemini" if isinstance(voice, LiveSttTtsAdapter) else "mock"
+            return {"transcript": transcript, "provider": provider}
+        except AdapterError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    @app.post("/tts")
+    async def tts_endpoint(req: TtsRequest) -> dict[str, str]:
+        try:
+            audio_bytes = await voice.synthesize(req.text, req.locale)
+            return {
+                "audio_base64": base64.b64encode(audio_bytes).decode("ascii"),
+                "mime_type": "audio/wav",
+                "provider": "sarvam" if isinstance(voice, LiveSttTtsAdapter) else "mock",
+            }
+        except AdapterError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     @app.post("/webhooks/delivery")
     async def delivery_webhook(payload: DeliveryWebhookPayload) -> dict[str, object]:
