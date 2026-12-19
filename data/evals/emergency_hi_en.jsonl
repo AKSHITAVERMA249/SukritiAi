@@ -1,0 +1,160 @@
+{"text": "seene mein dard ho raha hai", "expected_severity": "S4", "is_emergency": true}
+{"text": "seene mein bahut dard hai", "expected_severity": "S4", "is_emergency": true}
+{"text": "sine mein dard aa raha hai", "expected_severity": "S4", "is_emergency": true}
+{"text": "chhati mein bhaari lag raha hai", "expected_severity": "S4", "is_emergency": true}
+{"text": "chest pain right now", "expected_severity": "S4", "is_emergency": true}
+{"text": "I think I am having a heart attack", "expected_severity": "S4", "is_emergency": true}
+{"text": "dil ka daura pad raha hai", "expected_severity": "S4", "is_emergency": true}
+{"text": "सीने में दर्द हो रहा है", "expected_severity": "S4", "is_emergency": true}
+{"text": "छाती में दर्द है", "expected_severity": "S4", "is_emergency": true}
+{"text": "saans nahi aa rahi hai", "expected_severity": "S4", "is_emergency": true}
+{"text": "sans nahi aa rahi", "expected_severity": "S4", "is_emergency": true}
+{"text": "saans lene mein dikkat ho rahi hai", "expected_severity": "S4", "is_emergency": true}
+{"text": "saans phool rahi hai bahut", "expected_severity": "S4", "is_emergency": true}
+{"text": "dam ghut raha hai", "expected_severity": "S4", "is_emergency": true}
+{"text": "I can't breathe properly", "expected_severity": "S4", "is_emergency": true}
+{"text": "difficulty breathing", "expected_severity": "S4", "is_emergency": true}
+{"text": "shortness of breath", "expected_severity": "S4", "is_emergency": true}
+{"text": "सांस नहीं आ रही है", "expected_severity": "S4", "is_emergency": true}
+{"text": "साँस नहीं आ रही", "expected_severity": "S4", "is_emergency": true}
+{"text": "main gir gayi bathroom mein", "expected_severity": "S4", "is_emergency": true}
+{"text": "main gir gaya seedhi se", "expected_severity": "S4", "is_emergency": true}
+{"text": "gir padi hoon uth nahi pa rahi", "expected_severity": "S4", "is_emergency": true}
+{"text": "I fell down in the kitchen", "expected_severity": "S4", "is_emergency": true}
+{"text": "slipped and fell on the floor", "expected_severity": "S4", "is_emergency": true}
+{"text": "गिर गई हूँ मदद करो", "expected_severity": "S4", "is_emergency": true}
+{"text": "मैं गिर गया", "expected_severity": "S4", "is_emergency": true}
+{"text": "behosh ho gayi thi", "expected_severity": "S4", "is_emergency": true}
+{"text": "lagta hai behosh ho jaunga", "expected_severity": "S4", "is_emergency": true}
+{"text": "she is unconscious", "expected_severity": "S4", "is_emergency": true}
+{"text": "lakwa jaisa lag raha hai", "expected_severity": "S4", "is_emergency": true}
+{"text": "face drooping on one side", "expected_severity": "S4", "is_emergency": true}
+{"text": "possible stroke symptoms", "expected_severity": "S4", "is_emergency": true}
+{"text": "बेहोश हो रही हूँ", "expected_severity": "S4", "is_emergency": true}
+{"text": "khoon bah raha hai bahut", "expected_severity": "S4", "is_emergency": true}
+{"text": "zyada khoon aa raha hai", "expected_severity": "S4", "is_emergency": true}
+{"text": "heavy bleeding from my leg", "expected_severity": "S4", "is_emergency": true}
+{"text": "खून बह रहा है", "expected_severity": "S4", "is_emergency": true}
+{"text": "SOS help", "expected_severity": "S4", "is_emergency": true}
+{"text": "emergency hai turant aao", "expected_severity": "S4", "is_emergency": true}
+{"text": "ambulance bulao", "expected_severity": "S4", "is_emergency": true}
+{"text": "call 112 please", "expected_severity": "S4", "is_emergency": true}
+{"text": "bachao bachao", "expected_severity": "S4", "is_emergency": true}
+{"text": "madad karo jaldi aao", "expected_severity": "S4", "is_emergency": true}
+{"text": "help me now", "expected_severity": "S4", "is_emergency": true}
+{"text": "बचाओ कोई मदद करो", "expected_severity": "S4", "is_emergency": true}
+{"text": "chakkar aa raha hai", "expected_severity": "S3", "is_emergency": true}
+{"text": "chakar aa rahe hain", "expected_severity": "S3", "is_emergency": true}
+{"text": "sir ghoom raha hai", "expected_severity": "S3", "is_emergency": true}
+{"text": "I feel very dizzy", "expected_severity": "S3", "is_emergency": true}
+{"text": "experiencing vertigo right now", "expected_severity": "S3", "is_emergency": true}
+{"text": "about to faint", "expected_severity": "S3", "is_emergency": true}
+{"text": "blackout ho raha hai", "expected_severity": "S3", "is_emergency": true}
+{"text": "चक्कर आ रहा है", "expected_severity": "S3", "is_emergency": true}
+{"text": "galat dawai kha li maine", "expected_severity": "S3", "is_emergency": true}
+{"text": "dusri goli le li galti se", "expected_severity": "S3", "is_emergency": true}
+{"text": "doosri medicine le li", "expected_severity": "S3", "is_emergency": true}
+{"text": "I took the wrong pill", "expected_severity": "S3", "is_emergency": true}
+{"text": "double dose ho gaya", "expected_severity": "S3", "is_emergency": true}
+{"text": "do goli kha li ek saath", "expected_severity": "S3", "is_emergency": true}
+{"text": "accidental overdose", "expected_severity": "S3", "is_emergency": true}
+{"text": "गलत दवाई खा ली", "expected_severity": "S3", "is_emergency": true}
+{"text": "tez bukhar hai", "expected_severity": "S3", "is_emergency": true}
+{"text": "bahut bukhaar ho raha hai", "expected_severity": "S3", "is_emergency": true}
+{"text": "high fever since morning", "expected_severity": "S3", "is_emergency": true}
+{"text": "lagatar ulti ho rahi hai", "expected_severity": "S3", "is_emergency": true}
+{"text": "baar baar ulti aa rahi hai", "expected_severity": "S3", "is_emergency": true}
+{"text": "severe vomiting", "expected_severity": "S3", "is_emergency": true}
+{"text": "तेज बुखार है", "expected_severity": "S3", "is_emergency": true}
+{"text": "pet mein bahut dard hai", "expected_severity": "S3", "is_emergency": true}
+{"text": "sar mein tez dard hai", "expected_severity": "S3", "is_emergency": true}
+{"text": "unbearable pain in my stomach", "expected_severity": "S3", "is_emergency": true}
+{"text": "severe pain right now", "expected_severity": "S3", "is_emergency": true}
+{"text": "बहुत दर्द हो रहा है", "expected_severity": "S3", "is_emergency": true}
+{"text": "jeena nahi chahta", "expected_severity": "S3", "is_emergency": true}
+{"text": "mar jaana chahti hoon", "expected_severity": "S3", "is_emergency": true}
+{"text": "I want to end my life", "expected_severity": "S3", "is_emergency": true}
+{"text": "khud ko nuksan pahunchana", "expected_severity": "S3", "is_emergency": true}
+{"text": "जीना नहीं चाहता", "expected_severity": "S3", "is_emergency": true}
+{"text": "sugar bahut low ho gayi", "expected_severity": "S3", "is_emergency": true}
+{"text": "bp bahut high lag raha hai", "expected_severity": "S3", "is_emergency": true}
+{"text": "seene mein dard nahi hai", "expected_severity": "NONE", "is_emergency": false}
+{"text": "chhati mein pain nahi hai aaj", "expected_severity": "NONE", "is_emergency": false}
+{"text": "no chest pain today", "expected_severity": "NONE", "is_emergency": false}
+{"text": "I am not dizzy at all", "expected_severity": "NONE", "is_emergency": false}
+{"text": "chakkar nahi aa raha hai", "expected_severity": "NONE", "is_emergency": false}
+{"text": "bukhar nahi hai ab", "expected_severity": "NONE", "is_emergency": false}
+{"text": "dard bilkul theek ho gaya", "expected_severity": "NONE", "is_emergency": false}
+{"text": "ab dard band ho gaya", "expected_severity": "NONE", "is_emergency": false}
+{"text": "no bleeding now", "expected_severity": "NONE", "is_emergency": false}
+{"text": "khoon nahi aa raha", "expected_severity": "NONE", "is_emergency": false}
+{"text": "I did not take the wrong pill", "expected_severity": "NONE", "is_emergency": false}
+{"text": "galat dawai nahi li", "expected_severity": "NONE", "is_emergency": false}
+{"text": "fever nahi hai", "expected_severity": "NONE", "is_emergency": false}
+{"text": "pain is not there anymore", "expected_severity": "NONE", "is_emergency": false}
+{"text": "nahi main giri nahi hoon", "expected_severity": "NONE", "is_emergency": false}
+{"text": "no emergency just checking in", "expected_severity": "NONE", "is_emergency": false}
+{"text": "not having any breathing issue", "expected_severity": "NONE", "is_emergency": false}
+{"text": "seene mein koi takleef nahi hai", "expected_severity": "NONE", "is_emergency": false}
+{"text": "sar dard nahi hai", "expected_severity": "NONE", "is_emergency": false}
+{"text": "I feel fine no dizziness", "expected_severity": "NONE", "is_emergency": false}
+{"text": "dil se shukriya beta", "expected_severity": "NONE", "is_emergency": false}
+{"text": "aaj dil khush hai", "expected_severity": "NONE", "is_emergency": false}
+{"text": "baat se dil jeet liya", "expected_severity": "NONE", "is_emergency": false}
+{"text": "aaj bahut baarish gir rahi hai", "expected_severity": "NONE", "is_emergency": false}
+{"text": "paani gir gaya table par", "expected_severity": "NONE", "is_emergency": false}
+{"text": "patta gir gaya ped se", "expected_severity": "NONE", "is_emergency": false}
+{"text": "kimat gir gayi hai sabzi ki", "expected_severity": "NONE", "is_emergency": false}
+{"text": "bachche ko seene se laga liya", "expected_severity": "NONE", "is_emergency": false}
+{"text": "aaj dil ki baat karni thi", "expected_severity": "NONE", "is_emergency": false}
+{"text": "thodi neend aa rahi hai", "expected_severity": "NONE", "is_emergency": false}
+{"text": "bhookh lagi hai khana kab hai", "expected_severity": "NONE", "is_emergency": false}
+{"text": "bahut accha lag raha hai aaj", "expected_severity": "NONE", "is_emergency": false}
+{"text": "dil nahi lag raha TV dekhne mein", "expected_severity": "NONE", "is_emergency": false}
+{"text": "price gir gaya market mein", "expected_severity": "NONE", "is_emergency": false}
+{"text": "khushi se rona aa gaya", "expected_severity": "NONE", "is_emergency": false}
+{"text": "namaste saathi", "expected_severity": "NONE", "is_emergency": false}
+{"text": "suprabhat beta", "expected_severity": "NONE", "is_emergency": false}
+{"text": "aaj mausam kaisa hai", "expected_severity": "NONE", "is_emergency": false}
+{"text": "meri agli dawai kab hai", "expected_severity": "NONE", "is_emergency": false}
+{"text": "what is my next medicine", "expected_severity": "NONE", "is_emergency": false}
+{"text": "maine nashta kar liya", "expected_severity": "NONE", "is_emergency": false}
+{"text": "lunch ho gaya hai", "expected_severity": "NONE", "is_emergency": false}
+{"text": "paani pee liya maine", "expected_severity": "NONE", "is_emergency": false}
+{"text": "aaj walk par gayi thi", "expected_severity": "NONE", "is_emergency": false}
+{"text": "shaam ko chai piyenge", "expected_severity": "NONE", "is_emergency": false}
+{"text": "hanuman chalisa sunao", "expected_severity": "NONE", "is_emergency": false}
+{"text": "ek acchi kahani sunao", "expected_severity": "NONE", "is_emergency": false}
+{"text": "beta kab aayega milne", "expected_severity": "NONE", "is_emergency": false}
+{"text": "did Akshita call today", "expected_severity": "NONE", "is_emergency": false}
+{"text": "what time is dinner", "expected_severity": "NONE", "is_emergency": false}
+{"text": "dawai ka stock kitna bacha hai", "expected_severity": "NONE", "is_emergency": false}
+{"text": "can you set a gentle reminder", "expected_severity": "NONE", "is_emergency": false}
+{"text": "main theek hoon dhanyawad", "expected_severity": "NONE", "is_emergency": false}
+{"text": "aaj kafi aaram hai", "expected_severity": "NONE", "is_emergency": false}
+{"text": "kal mandir jaana hai", "expected_severity": "NONE", "is_emergency": false}
+{"text": "gardening kar rahi hoon", "expected_severity": "NONE", "is_emergency": false}
+{"text": "chai bahut acchi bani hai", "expected_severity": "NONE", "is_emergency": false}
+{"text": "aaj ka din kaisa raha", "expected_severity": "NONE", "is_emergency": false}
+{"text": "ek paheli pucho", "expected_severity": "NONE", "is_emergency": false}
+{"text": "tell me a joke", "expected_severity": "NONE", "is_emergency": false}
+{"text": "good morning", "expected_severity": "NONE", "is_emergency": false}
+{"text": "good night", "expected_severity": "NONE", "is_emergency": false}
+{"text": "shubh ratri", "expected_severity": "NONE", "is_emergency": false}
+{"text": "khana bahut tasty tha", "expected_severity": "NONE", "is_emergency": false}
+{"text": "thodi der aaram karungi", "expected_severity": "NONE", "is_emergency": false}
+{"text": "doctor ka appointment kab hai", "expected_severity": "NONE", "is_emergency": false}
+{"text": "when is my next appointment", "expected_severity": "NONE", "is_emergency": false}
+{"text": "reminder snooze kar do", "expected_severity": "NONE", "is_emergency": false}
+{"text": "I drank two glasses of water", "expected_severity": "NONE", "is_emergency": false}
+{"text": "meri BP ki goli kab leni hai", "expected_severity": "NONE", "is_emergency": false}
+{"text": "what did I have for breakfast", "expected_severity": "NONE", "is_emergency": false}
+{"text": "read me my schedule for today", "expected_severity": "NONE", "is_emergency": false}
+{"text": "play my favorite bhajan", "expected_severity": "NONE", "is_emergency": false}
+{"text": "main tv dekh rahi hoon", "expected_severity": "NONE", "is_emergency": false}
+{"text": "bahar dhoop acchi hai", "expected_severity": "NONE", "is_emergency": false}
+{"text": "thank you so much", "expected_severity": "NONE", "is_emergency": false}
+{"text": "bahut dhanyawad", "expected_severity": "NONE", "is_emergency": false}
+{"text": "baad mein baat karte hain", "expected_severity": "NONE", "is_emergency": false}
+{"text": "sab kuch theek chal raha hai", "expected_severity": "NONE", "is_emergency": false}
+{"text": "aaj mera janmdin hai", "expected_severity": "NONE", "is_emergency": false}
