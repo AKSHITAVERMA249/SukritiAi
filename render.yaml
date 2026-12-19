@@ -1,0 +1,36 @@
+services:
+  - type: web
+    name: sukriti-agents
+    runtime: docker
+    rootDir: services/agents
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: DEMO
+        value: "0"
+      - key: APP_TIMEZONE
+        value: Asia/Kolkata
+      - key: ADAPTER_LLM
+        value: live
+      - key: ADAPTER_VISION
+        value: live
+      - key: ADAPTER_STT_TTS
+        value: live
+      - key: ADAPTER_MESSAGING
+        value: mock
+      - key: ADAPTER_PUSH
+        value: mock
+      - key: LLM_API_URL
+        value: https://generativelanguage.googleapis.com/v1beta/openai/chat/completions
+      - key: LLM_MODEL
+        value: gemini-2.5-flash
+      - key: LLM_API_KEY
+        sync: false
+      - key: VISION_API_KEY
+        sync: false
+      - key: SARVAM_API_KEY
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false

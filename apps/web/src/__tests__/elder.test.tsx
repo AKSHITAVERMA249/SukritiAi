@@ -60,4 +60,22 @@ describe("M8: Elder app (/elder)", () => {
       vi.useRealTimers();
     }
   });
+
+  it("live alarm countdown rings full-screen overlay and stops on OK tap", () => {
+    vi.useFakeTimers();
+    try {
+      renderElder("/elder");
+      fireEvent.click(screen.getByRole("button", { name: /test alarm/i }));
+      act(() => {
+        vi.advanceTimersByTime(5100);
+      });
+      expect(screen.getByRole("alertdialog", { name: /medicine alarm ringing/i })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: /ठीक है \/ OK/i }));
+      expect(
+        screen.queryByRole("alertdialog", { name: /medicine alarm ringing/i })
+      ).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

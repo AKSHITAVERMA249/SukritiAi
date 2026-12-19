@@ -79,7 +79,52 @@ function speakReply(text: string): void {
   }
 }
 
-function ElderHome({ reminderState }: { reminderState: ReminderState }) {
+/** Synthesizes a loud two-tone medicine alarm chime via Web Audio API (works offline, zero MP3 needed). */
+function playAlarmChime(): void {
+  if (typeof window === "undefined") return;
+  try {
+    const AudioCtx =
+      window.AudioContext ??
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(880, ctx.currentTime);
+    osc.frequency.setValueAtTime(660, ctx.currentTime + 0.25);
+    osc.frequency.setValueAtTime(880, ctx.currentTime + 0.5);
+    gain.gain.setValueAtTime(0.35, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.85);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.9);
+    window.setTimeout(() => void ctx.close(), 1000);
+  } catch {
+    // AudioContext may require a prior user gesture
+  }
+  try {
+    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+      navigator.vibrate([400, 200, 400]);
+    }
+  } catch {
+    // Vibration not supported on desktop
+  }
+}
+
+function ElderHome({
+  reminderState,
+  alarmCountdown,
+  onStartDemoAlarm
+}: {
+  reminderState: ReminderState;
+  alarmCountdown: number | null;
+  onStartDemoAlarm: (seconds: number, label: string) => void;
+}) {
+  const [medLabel, setMedLabel] = useState("Amlodipine 5 mg (BP)");
+  const [secondsInput, setSecondsInput] = useState(5);
+
   return (
     <main className="my-6 space-y-5">
       <section
@@ -87,7 +132,7 @@ function ElderHome({ reminderState }: { reminderState: ReminderState }) {
         className="rounded-2xl bg-white border-2 border-teal-700 p-6 shadow-sm space-y-3"
       >
         <p className="text-lg font-semibold text-teal-900">Agli dawai · 08:30 AM</p>
-        <p className="text-2xl font-bold text-stone-950">Amlodipine 5 mg (BP)</p>
+        <p className="text-2xl font-bold text-stone-950">{medLabel}</p>
         <p className="text-lg text-stone-700">
           Status: <strong>{reminderState}</strong>
         </p>
@@ -97,6 +142,39 @@ function ElderHome({ reminderState }: { reminderState: ReminderState }) {
         >
           Reminder dekhein
         </Link>
+      </section>
+
+      <section
+        aria-label="Live Alarm Test"
+        className="rounded-2xl bg-white border-2 border-amber-500 p-5 shadow-sm space-y-3"
+      >
+        <p className="text-lg font-bold text-amber-900">Live Alarm Demo</p>
+        <div className="flex flex-wrap gap-2">
+          <input
+            aria-label="Medicine name"
+            value={medLabel}
+            onChange={(e) => setMedLabel(e.target.value)}
+            className="flex-1 min-w-[160px] min-h-[48px] rounded-xl border border-stone-300 px-3 text-lg"
+          />
+          <input
+            aria-label="Alarm seconds"
+            type="number"
+            min={1}
+            max={300}
+            value={secondsInput}
+            onChange={(e) => setSecondsInput(Math.max(1, Number(e.target.value) || 5))}
+            className="w-24 min-h-[48px] rounded-xl border border-stone-300 px-3 text-lg"
+          />
+        </div>
+        <button
+          type="button"
+          onClick={() => onStartDemoAlarm(secondsInput, medLabel)}
+          className="w-full min-h-[56px] rounded-xl bg-amber-600 text-white text-xl font-bold hover:bg-amber-700"
+        >
+          {alarmCountdown !== null
+            ? `Alarm bajne mein ${alarmCountdown}s...`
+            : `Test Alarm (${secondsInput}s)`}
+        </button>
       </section>
 
       <Link
@@ -262,6 +340,73 @@ export function ElderShell() {
   const [sosSent, setSosSent] = useState(false);
   const sosTimer = useRef<number | null>(null);
 
+  // Live repeating medicine alarm (countdown -> chime + vibration + Hindi voice until OK)
+  const [alarmCountdown, setAlarmCountdown] = useState<number | null>(null);
+  const [alarmRinging, setAlarmRinging] = useState(false);
+  const [activeAlarmLabel, setActiveAlarmLabel] = useState("Amlodipine 5 mg (BP)");
+  const alarmTickRef = useRef<number | null>(null);
+  const alarmRepeatRef = useRef<number | null>(null);
+
+  const stopAlarmLoop = () => {
+    if (alarmRepeatRef.current) {
+      window.clearInterval(alarmRepeatRef.current);
+      alarmRepeatRef.current = null;
+    }
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // ignore
+      }
+    }
+    setAlarmRinging(false);
+  };
+
+  const triggerRingingAlarm = (label: string) => {
+    setActiveAlarmLabel(label);
+    setReminderState("sent");
+    setAlarmRinging(true);
+    const prompt = `Amma, ${label} lene ka time ho gaya hai!`;
+    playAlarmChime();
+    speakReply(prompt);
+    void playSarvamTts(prompt);
+    if (alarmRepeatRef.current) window.clearInterval(alarmRepeatRef.current);
+    alarmRepeatRef.current = window.setInterval(() => {
+      playAlarmChime();
+      speakReply(prompt);
+    }, 4500);
+  };
+
+  const startDemoAlarm = (seconds: number, label: string) => {
+    if (alarmTickRef.current) window.clearInterval(alarmTickRef.current);
+    stopAlarmLoop();
+    setActiveAlarmLabel(label);
+    setAlarmCountdown(seconds);
+    // Unlock audio on user gesture
+    playAlarmChime();
+    let left = seconds;
+    alarmTickRef.current = window.setInterval(() => {
+      left -= 1;
+      if (left <= 0) {
+        if (alarmTickRef.current) {
+          window.clearInterval(alarmTickRef.current);
+          alarmTickRef.current = null;
+        }
+        setAlarmCountdown(null);
+        triggerRingingAlarm(label);
+      } else {
+        setAlarmCountdown(left);
+      }
+    }, 1000);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (alarmTickRef.current) window.clearInterval(alarmTickRef.current);
+      if (alarmRepeatRef.current) window.clearInterval(alarmRepeatRef.current);
+    };
+  }, []);
+
   useEffect(() => {
     const onOnline = () => setOnline(true);
     const onOffline = () => setOnline(false);
@@ -278,6 +423,7 @@ export function ElderShell() {
   };
 
   const handleAckReminder = () => {
+    stopAlarmLoop();
     setReminderState((prev) => transitionReminderState(prev, { type: "ACKNOWLEDGE" }).nextState);
   };
 
@@ -516,8 +662,43 @@ export function ElderShell() {
           </div>
         )}
 
+        {alarmRinging && (
+          <div
+            role="alertdialog"
+            aria-label="Medicine alarm ringing"
+            className="fixed inset-0 z-50 bg-amber-50 flex flex-col items-center justify-center p-6 text-center space-y-6"
+          >
+            <p className="text-2xl font-bold text-amber-800 animate-pulse">
+              Alarm Baj Raha Hai!
+            </p>
+            <h2 className="text-4xl font-extrabold text-stone-950">{activeAlarmLabel}</h2>
+            <p className="text-2xl text-stone-800">
+              अम्मा, दवाई ले लो, टाइम हो गया है।
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                handleAckReminder();
+                navigate("/elder/reminder");
+              }}
+              className="w-full max-w-sm min-h-[76px] rounded-2xl bg-teal-700 text-white text-3xl font-bold shadow-lg hover:bg-teal-800"
+            >
+              ठीक है / OK
+            </button>
+          </div>
+        )}
+
         <Routes>
-          <Route index element={<ElderHome reminderState={reminderState} />} />
+          <Route
+            index
+            element={
+              <ElderHome
+                reminderState={reminderState}
+                alarmCountdown={alarmCountdown}
+                onStartDemoAlarm={startDemoAlarm}
+              />
+            }
+          />
           <Route
             path="reminder"
             element={
