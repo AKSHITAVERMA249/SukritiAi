@@ -1,5 +1,6 @@
 import { Link, Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider } from "./auth/AuthContext";
+import { DemoPanel } from "./routes/DemoPanel";
 import { ElderPairPage } from "./routes/ElderPairPage";
 import { ElderShell } from "./routes/ElderShell";
 import { GuardianShell } from "./routes/GuardianShell";
@@ -39,6 +40,7 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Landing />} />
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/demo" element={<DemoPanel />} />
         <Route path="/elder/pair/:token" element={<ElderPairPage />} />
         <Route path="/elder/*" element={<ElderShell />} />
         <Route path="/guardian/*" element={<GuardianShell />} />

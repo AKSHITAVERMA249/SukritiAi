@@ -7,6 +7,8 @@ export * from "./careEngine.js";
 export * from "./offlineSync.js";
 export * from "./identity.js";
 export * from "./verification.js";
+export * from "./restock.js";
+export * from "./privacy.js";
 export * from "./database.types.js";
 export * from "./adapters/interfaces.js";
 export * from "./adapters/mocks.js";
