@@ -82,6 +82,9 @@ def test_live_adapters_contract_and_retry() -> None:
             return httpx.Response(
                 200, json={"choices": [{"message": {"content": "Namaste ji"}}]}
             )
+        if "speech-to-text" in str(request.url):
+            assert b"audio/webm" in request.content
+            return httpx.Response(200, json={"transcript": "Maine dawai le li"})
         if "generateContent" in str(request.url):
             return httpx.Response(
                 200,

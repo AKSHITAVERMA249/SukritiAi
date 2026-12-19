@@ -98,7 +98,12 @@ class LiveLLMAdapter(LLMAdapter):
         self._client = client
 
     async def generate(self, request: LLMRequest) -> LLMResponse:
-        _require_key("llm", self._s.llm_api_key)
+        use_sarvam = bool(
+            self._s.sarvam_api_key and self._s.adapter_stt_tts == "live"
+            and self._s.llm_api_url.startswith("https://generativelanguage.googleapis.com/")
+        )
+        if not use_sarvam:
+            _require_key("llm", self._s.llm_api_key)
         payload: dict[str, object] = {
             "model": self._s.llm_model,
             "messages": [
@@ -106,12 +111,18 @@ class LiveLLMAdapter(LLMAdapter):
                 {"role": "user", "content": request.user_message},
             ],
         }
+        url = self._s.llm_api_url
         headers = {"Authorization": f"Bearer {self._s.llm_api_key}"}
+        if use_sarvam:
+            url = self._s.sarvam_api_url.rstrip("/") + "/v2/chat/completions"
+            headers = {"api-subscription-key": self._s.sarvam_api_key}
+            payload["model"] = "sarvam-105b-conversations"
+            payload["max_tokens"] = 256
         async with _use_client(self._client) as client:
             resp = await _post_with_retry(
                 client,
                 "llm",
-                self._s.llm_api_url,
+                url,
                 json_body=payload,
                 headers=headers,
                 timeout_s=request.timeout_s,
@@ -166,7 +177,7 @@ class LiveVisionAdapter(VisionAdapter):
 
 
 class LiveSttTtsAdapter(SttTtsAdapter):
-    """Hybrid voice adapter: Gemini STT (multimodal audio) + Sarvam AI TTS."""
+    """Use the configured speech provider for both transcription and synthesis."""
 
     def __init__(self, settings: Settings, client: httpx.AsyncClient | None = None) -> None:
         self._s = settings
@@ -178,6 +189,23 @@ class LiveSttTtsAdapter(SttTtsAdapter):
         locale: Locale,
         mime_type: str = "audio/webm",
     ) -> str:
+        if self._s.sarvam_api_key:
+            mime = mime_type.split(";")[0]
+            ext = {"audio/wav": "wav", "audio/mp4": "mp4", "audio/mpeg": "mp3"}.get(mime, "webm")
+            async with _use_client(self._client) as client:
+                try:
+                    result = await client.post(
+                        self._s.sarvam_api_url.rstrip("/") + "/speech-to-text",
+                        headers={"api-subscription-key": self._s.sarvam_api_key},
+                        files={"file": ("speech." + ext, audio_bytes, mime)},
+                        data={"model": "saaras:v3", "mode": "transcribe",
+                              "language_code": "en-IN" if locale == "en" else "hi-IN"},
+                        timeout=15,
+                    )
+                    result.raise_for_status()
+                    return str(result.json()["transcript"]).strip()
+                except (httpx.HTTPError, KeyError, ValueError) as exc:
+                    raise AdapterError("sarvam-stt", None, "transcription_failed") from exc
         _require_key("gemini-stt", self._s.llm_api_key)
         url = (
             f"https://generativelanguage.googleapis.com/v1beta/models/"

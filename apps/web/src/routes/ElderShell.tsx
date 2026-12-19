@@ -569,7 +569,7 @@ export function ElderShell() {
   };
 
   const handleMicPress = async () => {
-    // Stop active MediaRecorder -> send recorded audio to backend Gemini /stt
+    // Stop active MediaRecorder -> send recorded audio to backend /stt
     if (listening && mediaRecorderRef.current) {
       mediaRecorderRef.current.stop();
       setListening(false);
@@ -581,7 +581,7 @@ export function ElderShell() {
       return;
     }
 
-    // Primary path: MediaRecorder -> FastAPI /stt (Gemini) -> /orchestrate -> /tts (Sarvam)
+    // Primary path: MediaRecorder -> FastAPI /stt -> /orchestrate -> /tts (Sarvam)
     if (
       typeof navigator !== "undefined" &&
       navigator.mediaDevices &&
@@ -606,7 +606,7 @@ export function ElderShell() {
             try {
               const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || "audio/webm" });
               const audioBase64 = await blobToBase64(blob);
-              setSttNotice("Gemini STT se transcript ban raha hai...");
+              setSttNotice("आपकी बात सुन रहे हैं…");
               const res = await fetch(`${getAgentsBaseUrl()}/stt`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },

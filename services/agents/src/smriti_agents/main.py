@@ -192,7 +192,9 @@ def create_app(
                 transcript = await voice.transcribe(audio_bytes, req.locale, req.mime_type)
             else:
                 transcript = await voice.transcribe(audio_bytes, req.locale)
-            provider = "gemini" if isinstance(voice, LiveSttTtsAdapter) else "mock"
+            provider = "mock"
+            if isinstance(voice, LiveSttTtsAdapter):
+                provider = "sarvam" if cfg.sarvam_api_key else "gemini"
             return {"transcript": transcript, "provider": provider}
         except AdapterError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
