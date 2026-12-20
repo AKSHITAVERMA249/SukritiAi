@@ -20,6 +20,7 @@ declare global {
       permissions(): void;
       test(seconds: number, label: string): boolean;
       daily(times: string): void;
+      emergencyContacts(json: string): void;
       stop(): void;
     };
   }
@@ -48,4 +49,8 @@ export function alarmMedicines(label: string): string[] {
     }
   } catch { /* Test alarms and older schedules store one plain label. */ }
   return label.split(" + ").map(value => value.trim()).filter(Boolean);
+}
+
+export function syncEmergencyContacts(contacts: object[]) {
+  android?.emergencyContacts(JSON.stringify(contacts));
 }

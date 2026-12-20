@@ -4,6 +4,7 @@ import android.app.*;
 import android.content.*;
 import android.media.*;
 import android.media.audiofx.AcousticEchoCanceler;
+import android.net.Uri;
 import android.os.*;
 import android.util.Base64;
 import java.io.*;
@@ -80,6 +81,19 @@ public final class HandsFree extends Service {
         if(text.equals(status)) return;
         status=text;
         getSystemService(NotificationManager.class).notify(61,notification(text));
+    }
+    private void emergencyNotice(){
+        if(Build.VERSION.SDK_INT>=26) getSystemService(NotificationManager.class).createNotificationChannel(
+            new NotificationChannel("emergency","Emergency help",NotificationManager.IMPORTANCE_HIGH));
+        Intent dial=new Intent(Intent.ACTION_DIAL,Uri.parse("tel:112")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        PendingIntent call=PendingIntent.getActivity(this,112,dial,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+        Notification note=new Notification.Builder(this,"emergency")
+            .setSmallIcon(android.R.drawable.ic_dialog_alert)
+            .setContentTitle("आपात मदद चाहिए")
+            .setContentText("112 डायल करने के लिए यहाँ दबाएँ")
+            .setCategory(Notification.CATEGORY_ALARM).setPriority(Notification.PRIORITY_MAX)
+            .setAutoCancel(true).addAction(new Notification.Action.Builder(null,"112 डायल करें",call).build()).build();
+        getSystemService(NotificationManager.class).notify(62,note);
     }
     @Override public int onStartCommand(Intent i,int flags,int startId){
         if(i==null || STOP.equals(i.getAction())) {
@@ -267,8 +281,12 @@ public final class HandsFree extends Service {
             boolean unlocked=PrivateMemory.open(this);
             if(!unlocked && usedRecall) history.clear();
             usedRecall=unlocked;
+            JSONArray guardians;
+            try { guardians=new JSONArray(PrivateMemory.read(this,"emergency_contacts")); }
+            catch(Exception ignored) { guardians=new JSONArray(); }
             JSONObject result=api.post("orchestrate",new JSONObject().put("elder_id",id)
                 .put("trigger","elder_utterance").put("text",text)
+                .put("guardian_contacts",guardians)
                 .put("routine_now",new JSONObject().put("recent_dialogue",new JSONArray(history))));
             check();
             if(unlocked && !PrivateMemory.open(this)) return;
@@ -280,6 +298,7 @@ public final class HandsFree extends Service {
             String level=safety==null?"":safety.optString("severity");
             if(result.optBoolean("interrupted_by_safety") && ("S4".equals(level)||"S3".equals(level))){
                 getSharedPreferences("voice",0).edit().putString("alert",level).apply();
+                if("S4".equals(level)) emergencyNotice();
             }
             history.add("Elder: "+text);
             history.add("Sukriti: "+reply);

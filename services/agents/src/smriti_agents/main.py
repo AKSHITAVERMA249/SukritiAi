@@ -7,6 +7,7 @@ import hashlib
 import hmac
 from typing import Literal
 
+import httpx
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, SecretStr
@@ -45,6 +46,7 @@ class OrchestrateRequest(BaseModel):
     locale: Locale = "hi"
     active_reminder: dict[str, object] | None = None
     routine_now: dict[str, object] = Field(default_factory=dict)
+    guardian_contacts: list[GuardianContact] = Field(default_factory=list, max_length=5)
     trace_id: str | None = None
 
 
@@ -89,6 +91,62 @@ class SttRequest(BaseModel):
 class TtsRequest(BaseModel):
     text: str
     locale: Locale = "hi"
+
+
+async def persist_live_alert(settings: Settings, alert: AlertRecord) -> str:
+    if not settings.supabase_service_role_key or not settings.supabase_url.startswith("https://"):
+        return "unconfigured"
+    body = {
+        "elder_id": alert.elder_id,
+        "type": alert.type,
+        "severity": alert.severity,
+        "status": alert.status,
+        "title": alert.title,
+        "summary_hi": alert.summary,
+        "summary_en": alert.summary,
+        "payload": {"source": "sukriti_safety_agent", "state": alert.state},
+        "idempotency_key": alert.idempotency_key,
+    }
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            response = await client.post(
+                settings.supabase_url.rstrip("/") + "/rest/v1/alerts?on_conflict=idempotency_key",
+                json=body,
+                headers={
+                    "apikey": settings.supabase_service_role_key,
+                    "Authorization": f"Bearer {settings.supabase_service_role_key}",
+                    "Content-Type": "application/json",
+                    "Prefer": "resolution=ignore-duplicates,return=minimal",
+                },
+            )
+            response.raise_for_status()
+        return "saved"
+    except (httpx.HTTPError, ValueError):
+        return "failed"
+
+
+async def dispatch_safety_alert(
+    escalation: EscalationExecutor,
+    settings: Settings,
+    elder_id: str,
+    severity: Severity,
+    idempotency_key: str,
+    summary: str,
+    guardians: list[GuardianContact],
+) -> None:
+    try:
+        alert = await escalation.trigger(
+            elder_id=elder_id,
+            alert_type="emergency" if severity == "S4" else "wellbeing_check",
+            severity=severity,
+            title="Emergency · Elder needs help" if severity == "S4" else "Health check needed",
+            summary=summary,
+            idempotency_key=idempotency_key,
+            guardians=guardians,
+        )
+        await persist_live_alert(settings, alert)
+    except Exception:
+        return
 
 
 def create_app(
@@ -180,14 +238,43 @@ def create_app(
             routine_now=req.routine_now,
             trace_id=req.trace_id,
         )
+        safety_level = str(state.safety_verdict.severity)
+        triage_cleared = state.routine_now.get("emergency_triage") == "cleared"
+        if safety_level == "S4" or triage_cleared:
+            severity: Severity = "S4" if safety_level == "S4" else "S2"
+            category = state.safety_verdict.category
+            bucket = int(clk.now().timestamp() // 300)
+            key = f"safety:{state.elder_id}:{severity}:{category}:{bucket}"
+            summary = (
+                "Emergency red-flag symptoms reported; contact the elder immediately."
+                if severity == "S4"
+                else "The elder feels unwell and reported no red-flag symptoms in the safety check."
+            )
+            database = "pending" if cfg.supabase_service_role_key else "unconfigured"
+            delivery = (
+                "no_contacts" if not req.guardian_contacts
+                else "simulated" if cfg.adapter_messaging == "mock"
+                else "pending"
+            )
+            state.routine_now["emergency_alert"] = {
+                "severity": severity,
+                "database": database,
+                "delivery": delivery,
+                "contacts": len(req.guardian_contacts),
+                "category": category,
+            }
+            tasks.add_task(
+                dispatch_safety_alert, escalation, cfg, state.elder_id, severity,
+                key, summary, req.guardian_contacts,
+            )
         if memory and req.text.strip():
-            severity = str(state.safety_verdict.severity) if state.safety_verdict else ""
+            memory_severity = str(state.safety_verdict.severity) if state.safety_verdict else ""
             tasks.add_task(
                 memory.remember,
                 language_model,
                 req.text,
                 state.reply_text or "",
-                severity,
+                memory_severity,
                 event_id(request.headers.get("x-memory-event")),
             )
         return state

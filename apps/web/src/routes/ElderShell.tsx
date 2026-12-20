@@ -2,7 +2,7 @@ import {MemoryConsent} from "./MemoryConsent";
 import {memoryHeaders} from "../lib/memory";
 import { guide } from "../lib/intake";
 import { recordSpeech } from "../lib/voiceInput";
-import { alarmMedicines, android, syncDaily } from "../lib/android";
+import { alarmMedicines, android, syncDaily, syncEmergencyContacts } from "../lib/android";
 import { useSetup } from "../lib/demoProfile";
 import { currentDose, send, startRehearsal, useRoom } from "../lib/rehearsal";
 import { CameraPreview } from "./CameraPreview";
@@ -41,6 +41,15 @@ function getAgentsBaseUrl(): string {
   if (raw) return raw.replace(/\/+$/, "");
   // Same-origin Vercel /api default in production; local FastAPI in dev
   return import.meta.env.PROD ? "/api" : "http://127.0.0.1:8000";
+}
+
+function emergencyDeliveryMessage(alert: { database?: string; delivery?: string; contacts?: number }): string {
+  if (alert.delivery === "sent") return "Emergency message sent to your family.";
+  if (alert.delivery === "simulated") return "Emergency flow started. Family messaging is disabled on the live service.";
+  if (alert.delivery === "no_contacts" || !alert.contacts) return "No emergency contacts are configured. Dial 112 if this is urgent.";
+  if (alert.delivery === "pending") return "Emergency alert started. Family delivery is pending.";
+  if (alert.database === "saved") return "Emergency alert saved, but family delivery failed.";
+  return "Emergency flow started, but remote family delivery could not be confirmed.";
 }
 
 function blobToBase64(blob: Blob): Promise<string> {
@@ -450,7 +459,13 @@ export function ElderShell() {
       const report = android.takeReport();
       if (report && currentDose() === report) send("spoken_report",report);
       const alert = android.pendingAlert();
-      if (alert) send(alert === "S4" ? "symptom" : "urgent",undefined,true);
+      if (alert) {
+        send(alert === "S4" ? "symptom" : "urgent",undefined,true);
+        if (alert === "S4") {
+          setSosStatus("Critical symptom detected. Tap the 112 dial button if you need emergency help.");
+          setSosSent(true);
+        }
+      }
     };
     refresh();
     const timer = window.setInterval(refresh,750);
@@ -469,6 +484,7 @@ export function ElderShell() {
   // SOS 2-second hold-to-cancel countdown (SPEC R-7.6)
   const [sosPending, setSosPending] = useState(false);
   const [sosSent, setSosSent] = useState(false);
+  const [sosStatus, setSosStatus] = useState("");
   const sosTimer = useRef<number | null>(null);
 
   // Live repeating medicine alarm (countdown -> chime + vibration + Hindi voice until OK)
@@ -492,6 +508,7 @@ export function ElderShell() {
   useEffect(() => {
     if (android) {
       syncDaily(setup?.medicines ?? []);
+      syncEmergencyContacts(setup?.guardian_contacts ?? []);
       return;
     }
     if (!setup?.medicines.length) return;
@@ -690,21 +707,38 @@ export function ElderShell() {
     };
   },[navigate,setup?.camera]);
 
+  const dispatchManualSos = async () => {
+    try {
+      const response = await fetch(`${getAgentsBaseUrl().replace(/\/+$/, "")}/orchestrate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(12000),
+        body: JSON.stringify({
+          elder_id: "20000000-0000-0000-0000-000000000001",
+          trigger: "sos",
+          text: "Elder pressed the SOS button",
+          guardian_contacts: setup?.guardian_contacts ?? [],
+          locale: "hi"
+        })
+      });
+      if (!response.ok) throw Error("emergency_route_failed");
+      const result = await response.json() as { routine_now?: { emergency_alert?: { database?: string; delivery?: string; contacts?: number } } };
+      const alert = result.routine_now?.emergency_alert;
+      setSosStatus(alert ? emergencyDeliveryMessage(alert) : "Emergency flow started, but remote family delivery could not be confirmed.");
+    } catch {
+      setSosStatus("Could not reach family alert service. Use the 112 dial button now.");
+    }
+  };
+
   const handleUtterance = async (text: string) => {
     setTranscript(prev => [...prev, {role:"elder", text}]);
     let replyText = "";
     let backendFailed = false;
     const agentsUrl = getAgentsBaseUrl();
-    const emergency = /seene? mein dard|chest pain|सीने में दर्द|सांस नहीं आ|saans nahi aa/i.test(text)
-      && !/dard nahi|दर्द नहीं|no chest pain/i.test(text);
-    if (emergency) {
-      send("symptom");
-      setSosSent(true);
-      replyText = "आपात स्थिति में 112 पर कॉल करें। यह डेमो है।";
-    } else if (data.monitoring && /health|दवा|दवाई|dawai|medicine/i.test(text)) {
+    if (data.monitoring && /health|दवा|दवाई|dawai|medicine/i.test(text)) {
       send("signal");
     }
-    if (!emergency && agentsUrl && typeof fetch !== "undefined") {
+    if (agentsUrl && typeof fetch !== "undefined") {
       setSttNotice(prev => prev?.startsWith("आपने कहा") ? prev : "जवाब तैयार हो रहा है…");
       try {
         const res = await fetch(`${agentsUrl.replace(/\/+$/, "")}/orchestrate`, {
@@ -716,6 +750,7 @@ export function ElderShell() {
             trigger: "elder_utterance",
             text,
             locale: "hi",
+            guardian_contacts: setup?.guardian_contacts ?? [],
             routine_now: {
               recent_dialogue: transcript.slice(-10).map(m => m.role + ": " + m.text),
               ...(setup?.medicines?.length
@@ -729,6 +764,7 @@ export function ElderShell() {
             reply_text?: string;
             interrupted_by_safety?: boolean;
             safety_verdict?: { severity?: string };
+            routine_now?: { emergency_alert?: { database?: string; delivery?: string; contacts?: number } };
           };
           replyText = (data.reply_text ?? "").trim();
           if (data.interrupted_by_safety && data.safety_verdict?.severity === "S4") {
@@ -737,18 +773,25 @@ export function ElderShell() {
           } else if (data.interrupted_by_safety && data.safety_verdict?.severity === "S3") {
             send("urgent",undefined,true);
           }
+          if (data.routine_now?.emergency_alert) {
+            const alert = data.routine_now.emergency_alert;
+            setSosStatus(emergencyDeliveryMessage(alert));
+            setSosSent(true);
+          }
         } else {
           backendFailed = true;
         }
       } catch {
         backendFailed = true;
       }
-    } else if (!emergency) {
+    } else {
       backendFailed = true;
     }
     if (!replyText) {
       if (backendFailed) {
-        replyText = "अभी बातचीत की सेवा से जवाब नहीं मिल सका। कृपया थोड़ी देर बाद फिर बोलें या अपना सवाल लिखें।";
+        replyText = /chest|सीने|छाती|saans|सांस|breath|fall|gir|बेहोश|stroke|heart attack|दौरा/i.test(text)
+          ? "मैं परिवार की सेवा से नहीं जुड़ पाई। अगर अभी खतरा है, 112 डायल करें या SOS दबाएँ।"
+          : "अभी बातचीत की सेवा से जवाब नहीं मिल सका। थोड़ी देर बाद फिर कोशिश करें।";
         setSttNotice(replyText);
       } else {
         replyText = "जी, मैं सुन रही हूँ। इस बारे में और क्या बात करना चाहते हैं?";
@@ -897,12 +940,14 @@ export function ElderShell() {
     if (alarmTickRef.current) window.clearInterval(alarmTickRef.current);
     setAlarmCountdown(null);
     setSosSent(false);
+    setSosStatus("Starting emergency safety flow…");
     setSosPending(true);
     if (sosTimer.current) window.clearTimeout(sosTimer.current);
     sosTimer.current = window.setTimeout(() => {
       setSosPending(false);
       send("sos");
       setSosSent(true);
+      void dispatchManualSos();
     }, 2000);
   };
 
@@ -973,9 +1018,10 @@ export function ElderShell() {
             className="fixed bottom-28 inset-x-3 mx-auto max-w-lg z-[70] rounded-2xl bg-red-100 border-2 border-red-700 text-red-950 p-5 space-y-2"
           >
             <button className="float-right min-h-12 px-3 underline" onClick={() => setSosSent(false)}>बंद करें</button>
-            <p className="text-xl font-bold">SOS डेमो • परिवार के डैशबोर्ड में दर्ज। फ़ोन या संदेश नहीं भेजा गया।</p>
+            <p className="text-xl font-bold">SOS / सुरक्षा जाँच शुरू हुई</p>
+            {sosStatus && <p className="text-lg">{sosStatus}</p>}
             <p className="text-lg">
-              आपात स्थिति में <a className="underline font-bold" href="tel:112">112 पर कॉल करें</a>।
+              गंभीर खतरे में <a className="underline font-bold" href="tel:112">112 डायल करें</a>।
             </p>
           </div>
         )}

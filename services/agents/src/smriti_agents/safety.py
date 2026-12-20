@@ -136,11 +136,21 @@ _S3_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
 # S2 Needs-attention patterns
 _S2_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     (
-        "missed_critical_or_unwell",
+        "missed_critical_medicine",
         re.compile(
             r"(aaj|subah)\s*(ki|ka)\s*(goli|dawai)\s*(chhoot|miss|nahi\s*li)|"
-            r"tabiyat\s*(theek|thk)\s*nahi|feeling\s*unwell|halka\s*bukhar|mild\s*fever|"
-            r"thoda\s*dard|kamzori|weakness|missed\s*my\s*medicine",
+            r"missed\s*my\s*medicine",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "general_unwell",
+        re.compile(
+            r"tabiyat.{0,20}(theek|thik|thk|sahi|shi).{0,10}(nahi|nahin|nai|ni)|"
+            r"tabiyat\s*kharab|feeling\s*unwell|"
+            r"halka\s*bukhar|mild\s*fever|thoda\s*dard|kamzori|weakness|"
+            r"तबीयत\s*(ठीक|सही)\s*नहीं|तबियत\s*(ठीक|सही)\s*नहीं|"
+            r"तबीयत\s*खराब|कमज़ोरी|कमजोरी",
             re.IGNORECASE,
         ),
     ),

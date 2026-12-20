@@ -34,6 +34,8 @@ from smriti_agents.state import (
 )
 
 PROMPTS_DIR = Path(__file__).resolve().parents[2] / "prompts"
+_TRIAGE_Q1 = "पहला सुरक्षा सवाल: क्या अभी सीने में दर्द है या साँस लेने में दिक्कत है? हाँ या नहीं कहें।"
+_TRIAGE_Q2 = "दूसरा सुरक्षा सवाल: क्या बेहोशी, अचानक कमजोरी, बोलने में दिक्कत या गिरना हुआ है? हाँ या नहीं कहें।"
 
 # Explicit prompt-injection guard patterns (SPEC R-11.4)
 _INJECTION_RE = re.compile(
@@ -135,6 +137,42 @@ def _enforce_tool_allowlist(agent: AgentName, tool_name: str, used: int) -> None
         raise PermissionError(f"Tool '{tool_name}' is not allow-listed for agent '{agent}'")
 
 
+def _yes_no(text: str) -> bool | None:
+    value = re.sub(r"[,.!?।]+", " ", text.strip().lower())
+    if re.search(r"(^|\s)(haan|han|yes|जी|हाँ|हां)(\s|$)", value):
+        return True
+    if re.search(r"(^|\s)(nahi|nahin|no|नहीं|नही|ना)(\s|$)", value):
+        return False
+    if re.search(
+        r"(saans.{0,16}(dikkat|nahi|नहीं)|seene.{0,16}(dard|pain)|बेहोश|गिर\s*(गई|गया))",
+        value,
+    ):
+        return True
+    return None
+
+
+def _triage_turn(text: str, history: list[dict[str, str]], category: str) -> tuple[str, str] | None:
+    last_assistant = next(
+        (turn["content"] for turn in reversed(history) if turn["role"] == "assistant"), ""
+    )
+    if last_assistant.startswith("पहला सुरक्षा सवाल:"):
+        answer = _yes_no(text)
+        if answer is True:
+            return "emergency", ""
+        return "question", _TRIAGE_Q2 if answer is False else _TRIAGE_Q1
+    if last_assistant.startswith("दूसरा सुरक्षा सवाल:"):
+        answer = _yes_no(text)
+        if answer is True:
+            return "emergency", ""
+        if answer is False:
+            return "cleared", (
+                "मैंने परिवार को सूचना देने की कोशिश की है। "
+                "अगर लक्षण बढ़ें, 112 डायल करें।"
+            )
+        return "question", _TRIAGE_Q2
+    return ("question", _TRIAGE_Q1) if category == "general_unwell" else None
+
+
 class Orchestrator:
     def __init__(self, llm: LLMAdapter, clock: Clock | None = None) -> None:
         self._llm = llm
@@ -172,20 +210,6 @@ class Orchestrator:
             except (AdapterError, TimeoutError, ValidationError, ValueError, RuntimeError):
                 llm_verdict = None
         return merge_safety_verdicts(rules_verdict, llm_verdict)
-
-    async def _classify_safety(self, state: GraphState) -> SafetyVerdict:
-        if state.trigger == "sos":
-            return SafetyVerdict(
-                severity="S4",
-                category="explicit_sos",
-                source="rules",
-                reasons=["sos_button_pressed"],
-            )
-        # Always run deterministic rules first (instant, zero LLM wait for known emergencies)
-        rules_verdict = classify_safety_rules(state.text)
-        if rules_verdict.is_interrupt:
-            return rules_verdict
-        return await self._classify_safety_llm(state, rules_verdict)
 
     async def _route_intent(self, state: GraphState) -> RouteDecision:
         det = route_deterministic_trigger(state.trigger)
@@ -303,22 +327,41 @@ class Orchestrator:
                 source="rules",
                 reasons=["sos_button_pressed"],
             )
-            route_decision = RouteDecision(
-                agent="safety", confidence=1.0, reason="safety_interrupt", deterministic=True
-            )
         else:
             rules_verdict = classify_safety_rules(state.text)
-            if rules_verdict.is_interrupt:
+            triage = _triage_turn(
+                state.text,
+                _parse_recent_dialogue(state.routine_now.get("recent_dialogue")),
+                rules_verdict.category,
+            )
+            if triage:
+                stage, reply = triage
+                if stage == "emergency":
+                    safety_verdict = SafetyVerdict(
+                        severity="S4", category="triage_red_flag", source="rules",
+                        reasons=["affirmative_answer_to_emergency_triage"],
+                    )
+                else:
+                    state.safety_verdict = rules_verdict
+                    state.route = RouteDecision(
+                        agent="safety", confidence=1.0, reason="safety_triage", deterministic=True
+                    )
+                    state.reply_text = reply
+                    state.routine_now["emergency_triage"] = stage
+                    state.events.append(EventRecord(
+                        elder_id=state.elder_id, type="emergency_triage", severity="S2",
+                        payload={"stage": stage}, trace_id=state.trace_id,
+                        ts=self._clock.now_iso_utc(),
+                    ))
+                    return state
+            elif rules_verdict.is_interrupt:
                 safety_verdict = rules_verdict
-                route_decision = RouteDecision(
-                    agent="safety", confidence=1.0, reason="safety_interrupt", deterministic=True
-                )
             elif (
                 state.trigger == "elder_utterance"
                 and state.text.strip()
                 and not _INJECTION_RE.search(state.text)
             ):
-                # Run safety, routing, and reply generation in ONE parallel wave to cut latency ~3x.
+                # Keep independent safety, routing, and reply work in parallel.
                 safety_verdict, route_decision, speculative_reply = await asyncio.gather(
                     self._classify_safety_llm(state, rules_verdict),
                     self._route_intent(state),
@@ -328,13 +371,19 @@ class Orchestrator:
                 safety_verdict = await self._classify_safety_llm(state, rules_verdict)
                 if safety_verdict.is_interrupt:
                     route_decision = RouteDecision(
-                        agent="safety",
-                        confidence=1.0,
-                        reason="safety_interrupt",
-                        deterministic=True,
+                        agent="safety", confidence=1.0,
+                        reason="safety_interrupt", deterministic=True
                     )
                 else:
                     route_decision = await self._route_intent(state)
+        if safety_verdict.is_interrupt:
+            route_decision = RouteDecision(
+                agent="safety", confidence=1.0, reason="safety_interrupt", deterministic=True
+            )
+        elif state.trigger == "sos":
+            route_decision = RouteDecision(
+                agent="safety", confidence=1.0, reason="safety_interrupt", deterministic=True
+            )
         state.safety_verdict = safety_verdict
         state.route = route_decision
 
@@ -367,9 +416,9 @@ class Orchestrator:
                 )
             )
             state.reply_text = (
-                "Emergency mein 112 par call karein. Parivar se turant sampark karein."
-                if sev == "S4"
-                else "Aap theek hain? Apne parivar se baat karein."
+                "यह आपात स्थिति हो सकती है। परिवार को सूचना भेजने की कोशिश कर रही हूँ। "
+                "112 डायलर खोलें और कॉल करें।"
+                if sev == "S4" else _TRIAGE_Q1
             )
             state.events.append(
                 EventRecord(
@@ -393,7 +442,7 @@ class Orchestrator:
                 state.tool_calls_used += 1
                 state.pending_actions.append(act)
             if state.trigger == "elder_utterance":
-                # Answer the elder's actual health/medicine question instead of a generic check-in prompt.
+                # Answer the elder's health or medicine question directly.
                 guard = check_saathi_guardrail(state.text)
                 state.reply_text = guard or (
                     speculative_reply

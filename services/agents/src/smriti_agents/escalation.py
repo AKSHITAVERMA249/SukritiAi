@@ -162,31 +162,34 @@ class EscalationExecutor:
             idem = f"{alert.idempotency_key}:{step_name}:{guardian.user_id}:{ch}"
             if idem in self._seen_steps:
                 return
-            if ch == "push":
-                res = await self._push.send(
-                    PushPayload(
-                        target_user_id=guardian.user_id,
-                        title=alert.title,
-                        body=body,
-                        severity=alert.severity,
-                        idempotency_key=idem,
+            try:
+                if ch == "push":
+                    res = await self._push.send(
+                        PushPayload(
+                            target_user_id=guardian.user_id,
+                            title=alert.title,
+                            body=body,
+                            severity=alert.severity,
+                            idempotency_key=idem,
+                        )
                     )
-                )
-                status: Literal["sent", "delivered", "failed"] = (
-                    "sent" if res.get("status") == "sent" else "failed"
-                )
-            else:
-                receipt = await self._messaging.send(
-                    OutboundMessage(
-                        channel=ch,
-                        to=guardian.phone,
-                        template_id=f"alert_{alert.severity.lower()}",
-                        body=body,
-                        severity=alert.severity,
-                        idempotency_key=idem,
+                    status: Literal["sent", "delivered", "failed"] = (
+                        "sent" if res.get("status") == "sent" else "failed"
                     )
-                )
-                status = receipt.status
+                else:
+                    receipt = await self._messaging.send(
+                        OutboundMessage(
+                            channel=ch,
+                            to=guardian.phone,
+                            template_id=f"alert_{alert.severity.lower()}",
+                            body=body,
+                            severity=alert.severity,
+                            idempotency_key=idem,
+                        )
+                    )
+                    status = receipt.status
+            except Exception:
+                status = "failed"
 
             self._seen_steps.add(idem)
             alert.steps.append(
@@ -247,7 +250,7 @@ class EscalationExecutor:
             alert.emergency_112_prompt = True
             for g in ordered:
                 await self._notify_guardian(
-                    alert, g, "notify_all", ["push", "whatsapp", "call"], summary
+                    alert, g, "notify_all", ["whatsapp", "call"], summary
                 )
             alert.state = "emergency_prompt"
             return alert
@@ -262,7 +265,7 @@ class EscalationExecutor:
         alert.state = "notify_g1"
         if ordered:
             await self._notify_guardian(
-                alert, ordered[0], "notify_g1", ["push", "whatsapp"], summary
+                alert, ordered[0], "notify_g1", ["whatsapp"], summary
             )
         alert.next_action_at = (
             (now + timedelta(seconds=cfg.s2_retry_seconds)).isoformat().replace("+00:00", "Z")
@@ -291,7 +294,7 @@ class EscalationExecutor:
 
         if nxt == "notify_g1" and ordered:
             await self._notify_guardian(
-                alert, ordered[0], "notify_g1", ["push", "whatsapp", "call"], alert.summary
+                alert, ordered[0], "notify_g1", ["whatsapp", "call"], alert.summary
             )
             alert.state = "wait_ack_t1"
             alert.next_action_at = (
@@ -300,7 +303,7 @@ class EscalationExecutor:
         elif nxt in ("notify_g2", "wait_ack_t1") and len(ordered) >= 2:
             alert.state = "notify_g2"
             await self._notify_guardian(
-                alert, ordered[1], "notify_g2", ["push", "whatsapp", "call"], alert.summary
+                alert, ordered[1], "notify_g2", ["whatsapp", "call"], alert.summary
             )
             if alert.severity == "S2":
                 # SPEC §7.1: S2 stops at secondary guardian (does not fan out to all/112)
@@ -316,7 +319,7 @@ class EscalationExecutor:
             alert.emergency_112_prompt = alert.severity in ("S3", "S4")
             for g in ordered:
                 await self._notify_guardian(
-                    alert, g, "notify_all", ["push", "whatsapp", "call"], alert.summary
+                    alert, g, "notify_all", ["whatsapp", "call"], alert.summary
                 )
             alert.state = "emergency_prompt"
             alert.next_action_at = None

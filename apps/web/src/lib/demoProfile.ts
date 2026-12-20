@@ -1,4 +1,4 @@
-import { syncDaily } from "./android";
+import { syncDaily, syncEmergencyContacts } from "./android";
 import { forgetFace } from "./faceCheck";
 import { useSyncExternalStore } from "react";
 import type { OnboardingDraft } from "@smriti/shared";
@@ -12,6 +12,10 @@ export function saveSetup(draft: OnboardingDraft) {
     name: draft.elder.displayName,
     face: draft.consents.faceRecognition,
     camera: draft.consents.cameraVerification,
+    guardian_contacts: draft.consents.whatsappAlerts ? [
+      { user_id: "primary-guardian", name: draft.guardian.fullName, phone: draft.guardian.phone, escalation_order: 1 },
+      { user_id: "emergency-contact", name: draft.elder.emergencyContactName, phone: draft.elder.emergencyContactPhone, escalation_order: 2 }
+    ] : [],
     medicines: draft.medicines.map(m => ({
       label: [m.name,m.strength].filter(Boolean).join(" "), times: m.times
     }))
@@ -19,6 +23,7 @@ export function saveSetup(draft: OnboardingDraft) {
   if (!profile.face || !profile.camera || previousName() !== profile.name) void forgetFace().catch(() => {});
   localStorage.setItem(key, JSON.stringify(profile));
   syncDaily(profile.medicines);
+  syncEmergencyContacts(profile.guardian_contacts);
   window.dispatchEvent(new Event("setupSaved"));
 }
 function subscribe(listener: () => void) {
@@ -33,9 +38,18 @@ export function useSetup() {
   const raw = useSyncExternalStore(subscribe, () => localStorage.getItem(key));
   if (!raw) return null;
   try {
-    return JSON.parse(raw) as {
-      name: string; face?: boolean; camera: boolean; medicines: {label: string; times: string[]}[];
+    const profile = JSON.parse(raw) as {
+      name: string; face?: boolean; camera: boolean; guardian_contacts?: {user_id:string;name:string;phone:string;escalation_order:number}[];
+      medicines: {label: string; times: string[]}[];
     };
+    if (!profile.guardian_contacts) {
+      const draft = JSON.parse(localStorage.getItem("smriti_onboarding_draft_v1") ?? "null") as OnboardingDraft | null;
+      if (draft?.completedAt && draft.consents.whatsappAlerts) profile.guardian_contacts = [
+        { user_id: "primary-guardian", name: draft.guardian.fullName, phone: draft.guardian.phone, escalation_order: 1 },
+        { user_id: "emergency-contact", name: draft.elder.emergencyContactName, phone: draft.elder.emergencyContactPhone, escalation_order: 2 }
+      ];
+    }
+    return profile;
   } catch {
     return null;
   }

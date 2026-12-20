@@ -72,6 +72,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public boolean memoryOpen(){return PrivateMemory.open(MainActivity.this);}
         @JavascriptInterface public String pendingMemory(){return PrivateMemory.read(MainActivity.this,"pending");}
         @JavascriptInterface public void setPendingMemory(String s){PrivateMemory.write(MainActivity.this,"pending",s);}
+        @JavascriptInterface public void emergencyContacts(String json){PrivateMemory.write(MainActivity.this,"emergency_contacts",json);}
         @JavascriptInterface public void unlockMemory(){
             runOnUiThread(()->{
                 if(!visible)return;
