@@ -1,4 +1,4 @@
-# Smriti AI (SUKRIti AI)
+# Sukriti AI 
 
 > "Dost jo health ka dhyaan rakhe aur emergency mein family ko bata de."
 
