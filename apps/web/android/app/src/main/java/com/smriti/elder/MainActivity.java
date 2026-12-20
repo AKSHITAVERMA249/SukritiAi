@@ -18,7 +18,7 @@ public class MainActivity extends Activity {
     private WebView web;
     private PermissionRequest pending;
     private boolean loaded;
-    private boolean visible;
+    private boolean visible, resumeVoice;
     private String lastToken = "";
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
         public void onReceive(Context context, Intent intent) { deliver(); }
@@ -45,7 +45,44 @@ public class MainActivity extends Activity {
         web.evaluateJavascript("window.dispatchEvent(new CustomEvent('nativeAlarm',{detail:{label:"
                 +label+",ok:"+tapped+"}}))",null);
     }
+    private void enableVoice(){
+        if(!visible) return;
+        if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=0){
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},4);return;
+        }
+        if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=0){
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},4);return;
+        }
+        getSharedPreferences("voice",0).edit().putBoolean("failed",false).apply();
+        startForegroundService(new Intent(this,HandsFree.class));
+    }
     public final class Bridge {
+        @JavascriptInterface public void voice(boolean enabled){
+            runOnUiThread(()->{
+                if(!enabled){
+                    stopService(new Intent(MainActivity.this,HandsFree.class));return;
+                }
+                if(!visible) return;
+                new AlertDialog.Builder(MainActivity.this).setTitle("सुकृति बेटा • Hands-free")
+                   .setMessage("फ़ोन लॉक होने पर भी माइक चालू रहेगा। सुकृति बेटा इसी फ़ोन पर सुना जाएगा। बुलाने के बाद बातचीत ऑनलाइन भेजी जाएगी। माइक रोकने के लिए नोटिफिकेशन में Stop दबाएँ।\n\nThe microphone stays on while locked. Wake detection is local. After activation, speech goes online for transcription and replies. Anyone nearby can activate it. Battery use increases.")
+                   .setPositiveButton("चालू करें / Enable",(dialog,which)->enableVoice())
+                   .setNegativeButton("Cancel",null).show();
+            });
+        }
+        @JavascriptInterface public String voiceState(){
+            if(HandsFree.live==null && getSharedPreferences("voice",0).getBoolean("failed",false)) return "error";
+            return HandsFree.status;
+        }
+        @JavascriptInterface public void medicine(boolean active){ HandsFree.pauseForMedicine(active); }
+        @JavascriptInterface public void requestReport(String dose){ HandsFree.requestReport(dose); }
+        @JavascriptInterface public String takeReport(){ return HandsFree.takeReport(); }
+        @JavascriptInterface public void talk(){ HandsFree.talk(); }
+        @JavascriptInterface public String pendingAlert(){
+            SharedPreferences prefs=getSharedPreferences("voice",0);
+            String level=prefs.getString("alert","");
+            if(!level.isEmpty()) prefs.edit().remove("alert").apply();
+            return level;
+        }
         @JavascriptInterface public void ready() {
             runOnUiThread(() -> { loaded=true; deliver(); });
         }
@@ -160,6 +197,13 @@ public class MainActivity extends Activity {
         web.loadUrl(ORIGIN+"/elder");
     }
     @Override public void onRequestPermissionsResult(int code,String[] p,int[] results) {
+        if(code==4){
+            if(results.length>0 && results[0]==0) {
+                // Permission UI can finish before onResume.
+                resumeVoice=true;
+                if(visible){resumeVoice=false;enableVoice();}
+            } else getSharedPreferences("voice",0).edit().putBoolean("failed",true).apply();
+        }
         if(code==1 && pending!=null) {
             boolean ok=results.length>0;
             for(int result:results) ok &= result==PackageManager.PERMISSION_GRANTED;
@@ -171,6 +215,7 @@ public class MainActivity extends Activity {
     @Override protected void onResume(){
         super.onResume();
         visible=true;
+        if(resumeVoice){resumeVoice=false;enableVoice();}
         web.onResume();
         if (loaded) web.evaluateJavascript("window.dispatchEvent(new Event('focus'))",null);
         if (Alarms.ready(this)) Alarms.restore(this);
@@ -187,6 +232,7 @@ public class MainActivity extends Activity {
         deliver();
     }
     @Override protected void onDestroy(){
+        HandsFree.pauseForMedicine(false);
         unregisterReceiver(receiver);
         web.destroy();
         super.onDestroy();

@@ -33,3 +33,15 @@ it("keeps camera evidence separate from intake and blocks a conflicting report",
   expect(run("due","package_conflict","report").units).toBe(6);
   expect(run("due","package_match","report").units).toBe(5);
 });
+
+it("only accepts a spoken report for an acknowledged dose with face, package and motion", () => {
+  function check(...steps: Action["kind"][]) {
+    return project(steps.map((kind,i)=>({id:String(i),kind,at:i+1,target:"0"})));
+  }
+  const matched = ["due","ack_dose","face_same","package_match"] as const;
+  expect(check(...matched,"motion_seen").units).toBe(6);
+  expect(check(...matched,"motion_unclear","spoken_report").units).toBe(6);
+  expect(check(...matched,"motion_seen","face_different","spoken_report").units).toBe(6);
+  expect(check(...matched,"motion_seen","spoken_report","spoken_report").units).toBe(5);
+  expect(check(...matched,"motion_seen","spoken_report").dose).toBe("self_reported");
+});

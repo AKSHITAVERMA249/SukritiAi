@@ -6,7 +6,7 @@ import {
 import type { GuardianLiveSnapshot, LiveAlertRow } from "./liveData";
 import { getSupabaseClient } from "./supabase";
 
-const kinds = ["face_same", "face_different", "package_match", "package_conflict", "package_unclear", "reset", "due", "advance", "sos", "symptom", "urgent", "wrong", "match", "other",
+const kinds = ["spoken_report","motion_seen","motion_unclear","face_same", "face_different", "package_match", "package_conflict", "package_unclear", "reset", "due", "advance", "sos", "symptom", "urgent", "wrong", "match", "other",
   "photo", "refill", "report", "confirm", "ack", "ack_secondary", "resolve", "privacy",
   "signal", "ack_dose", "low", "uncertain"] as const;
 type Kind = typeof kinds[number];
@@ -79,6 +79,9 @@ export function project(actions: Action[]) {
         break;
       case "confirm":
       case "report":
+      case "spoken_report":
+        if (kind === "spoken_report" && (!due || identity !== "Face matched on device" ||
+            !verification.includes("Hand-to-mouth") || dose !== "acknowledged")) break;
         if (target !== due || isIntakeTakenState(dose) || dose === "mismatch") break;
         if (dose === "missed") {
           const missed = alerts.find(a => a.title === "Missed critical medicine");
@@ -87,13 +90,19 @@ export function project(actions: Action[]) {
         dose = kind === "confirm" ? "guardian_confirmed" : "self_reported";
         ring = "";
         units = Math.max(0, units - 1);
-        record(kind === "confirm" ? "Intake confirmed by guardian" : "Intake reported by elder");
+        record(kind === "spoken_report" ? "Elder verbally reported intake · swallowing unverified" : kind === "confirm" ? "Intake confirmed by guardian" : "Intake reported by elder");
         break;
       case "urgent": record("Urgent wellbeing check", "S3"); break;
       case "sos":
       case "symptom":
         ring = "";
         record(kind === "sos" ? "Emergency SOS" : "Emergency symptom reported", "S4");
+        break;
+      case "motion_seen":
+      case "motion_unclear":
+        if (!due || target !== due || isIntakeTakenState(dose) || verification !== "Package label matched") break;
+        verification += kind === "motion_seen" ? " · Hand-to-mouth motion observed" : " · Motion unclear";
+        record(verification + " · Intake unconfirmed",kind === "motion_seen" ? null : "S2");
         break;
       case "face_same":
       case "face_different":

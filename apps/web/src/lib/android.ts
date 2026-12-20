@@ -1,6 +1,13 @@
 declare global {
   interface Window {
     SaathiAndroid?: {
+      voice(enabled:boolean):void;
+      voiceState():string;
+      pendingAlert():string;
+      medicine(active:boolean):void;
+      talk():void;
+      requestReport(dose:string):void;
+      takeReport():string;
       ready(): void;
       leave(): void;
       enabled(): boolean;

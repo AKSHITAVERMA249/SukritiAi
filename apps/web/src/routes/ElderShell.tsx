@@ -1,3 +1,4 @@
+import { guide } from "../lib/intake";
 import { recordSpeech } from "../lib/voiceInput";
 import { android, syncDaily } from "../lib/android";
 import { useSetup } from "../lib/demoProfile";
@@ -230,6 +231,12 @@ function ElderReminderScreen({
   const data = useRoom();
   const setup = useSetup();
   useEffect(() => {
+    if (data.dose === "mismatch") guide("wrong");
+    else if (data.identity === "Face did not match") guide("nomatch");
+    else if (data.dose === "self_reported" || data.dose === "guardian_confirmed") guide("done");
+    return () => guide();
+  }, [data.dose,data.identity]);
+  useEffect(() => {
     onOpen();
   }, [onOpen]);
 
@@ -243,6 +250,7 @@ function ElderReminderScreen({
         <h2 className="text-3xl font-bold break-words">{label}</h2>
         {["self_reported","guardian_confirmed"].includes(data.dose) ? <p>दवाई दर्ज हो गई है।</p>
           : data.dose === "mismatch" ? <p>परिवार से संपर्क करें।</p>
+          : !camera && data.verification.includes("Hand-to-mouth") ? <p>कैमरा बंद है। पुष्टि बाकी है।</p>
           : camera ? <CameraPreview key={data.due} doseId={data.due} label={label} onClose={closeCamera} /> : (
           <>
             <p className="text-lg">{setup?.camera === false ? "कैमरा बंद है।" : "OK दबाने पर कैमरा खुलेगा। वीडियो सेव नहीं होगा।"}</p>
@@ -252,7 +260,10 @@ function ElderReminderScreen({
             </button>
           </>
         )}
-        {reminderState === "acknowledged" && (
+        {data.verification.includes("Hand-to-mouth") && <p role="status">हाथ मुँह तक जाते देखा। दवाई ली है तो ही पुष्टि करें।</p>}
+        {data.verification.includes("Motion unclear") && <p>कैमरे से पुष्टि नहीं हुई। दोबारा दवा न लें।</p>}
+        {data.identity === "Face did not match" && <p role="alert">चेहरा नहीं मिला। परिवार से जाँच करवाएँ।</p>}
+        {reminderState === "acknowledged" && data.identity !== "Face did not match" && (
           <button className="w-full min-h-14 text-xl font-bold text-teal-900 rounded-xl border-2 border-teal-800"
             onClick={() => { closeCamera(); send("report", data.due); }}>मैंने दवाई ले ली है</button>
         )}
@@ -360,6 +371,22 @@ export function ElderShell() {
   const [online, setOnline] = useState<boolean>(
     typeof navigator === "undefined" ? true : navigator.onLine
   );
+  const [voice,setVoice] = useState("off");
+  const handsFree = voice !== "off" && voice !== "error";
+  useEffect(() => {
+    if (!android) return;
+    const refresh = () => {
+      if (!android) return;
+      setVoice(android.voiceState());
+      const report = android.takeReport();
+      if (report && currentDose() === report) send("spoken_report",report);
+      const alert = android.pendingAlert();
+      if (alert) send(alert === "S4" ? "symptom" : "urgent");
+    };
+    refresh();
+    const timer = window.setInterval(refresh,750);
+    return () => clearInterval(timer);
+  },[]);
   const [listening, setListening] = useState(false);
   const [sttNotice, setSttNotice] = useState<string | null>(null);
   const [showTranscript, setShowTranscript] = useState(true);
@@ -409,6 +436,10 @@ export function ElderShell() {
     return () => window.clearTimeout(timer);
   }, [data.dueAt, data.minutes, data.dose]);
   const [camera, setCamera] = useState(false);
+  useEffect(() => {
+    android?.medicine(camera || Boolean(data.ring));
+    return () => android?.medicine(false);
+  },[camera,data.ring]);
   const closeCamera = useCallback(() => setCamera(false), []);
   useEffect(() => {
     if (location.pathname.replace(/\/$/, "") !== "/elder/reminder") closeCamera();
@@ -536,7 +567,8 @@ export function ElderShell() {
     stopAlarmLoop();
     if (alarmTickRef.current) window.clearInterval(alarmTickRef.current);
     setAlarmCountdown(null);
-    send("ack_dose", data.due);
+    if (!data.due) send("due");
+    send("ack_dose", currentDose());
     setCamera(setup?.camera !== false);
     setReminderState((prev) => transitionReminderState(prev, { type: "ACKNOWLEDGE" }).nextState);
   };
@@ -589,7 +621,8 @@ export function ElderShell() {
             elder_id: "20000000-0000-0000-0000-000000000001",
             trigger: "elder_utterance",
             text,
-            locale: "hi"
+            locale: "hi",
+            routine_now: {recent_dialogue: transcript.slice(-10).map(m => m.role + ": " + m.text)}
           })
         });
         if (res.ok) {
@@ -625,6 +658,10 @@ export function ElderShell() {
   };
 
   const handleMicPress = async () => {
+    if (handsFree && android) {
+      if (!camera) android.talk();
+      return;
+    }
     if (stopRecording.current) {
       stopRecording.current();
       return;
@@ -795,6 +832,16 @@ export function ElderShell() {
               {online ? "Demo" : "Offline"}
             </span>
           </div>
+          {android && <section className="mt-3 rounded-2xl border-2 border-teal-700 p-4 bg-teal-50 space-y-2">
+            <p className="text-xl font-bold text-teal-950" role="status">
+              {handsFree ? voice : voice === "error" ? "माइक और नोटिफिकेशन की अनुमति जाँचें।" : "“सुकृति बेटा” कहकर बात करें"}
+            </p>
+            <button className="rounded-xl bg-teal-800 text-white text-lg font-bold w-full min-h-14 p-2"
+              disabled={listening || micBusy || camera}
+              onClick={() => android?.voice(!handsFree)}>
+              {handsFree ? "माइक बंद करें • Stop hands-free" : "चालू करें • Enable hands-free"}
+            </button>
+          </section>}
         </header>
 
         {sosPending && (
@@ -910,7 +957,7 @@ export function ElderShell() {
         >
           <button
             type="button"
-            disabled={micBusy}
+            disabled={micBusy || camera}
             onClick={handleMicPress}
             className={`h-[72px] min-w-[150px] px-6 rounded-full text-white text-xl font-bold shadow-md focus:outline-none focus:ring-4 focus:ring-teal-300 ${
               listening ? "bg-amber-800" : "bg-teal-700 hover:bg-teal-800"

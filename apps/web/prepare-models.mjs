@@ -18,3 +18,10 @@ copyFileSync(join(core,"tesseract-core-lstm.wasm.js"),join(output,"tesseract-cor
 for (const [name,path] of Object.entries({face,ocr,core})) {
   copyFileSync(join(path,name === "ocr" ? "LICENSE.md" : "LICENSE"),join(output,name+"-LICENSE.txt"));
 }
+const vision = dirname(require.resolve("@mediapipe/tasks-vision"));
+for (const target of ["vision_wasm_internal","vision_wasm_nosimd_internal"]) {
+  for (const ext of ["js","wasm"]) {
+    const file = target+"."+ext;
+    copyFileSync(join(vision,"wasm",file),join(output,file));
+  }
+}

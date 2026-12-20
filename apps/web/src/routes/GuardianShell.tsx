@@ -179,6 +179,11 @@ function GuardianOverview({
         <h3 className="font-semibold">Medicine · {data.dose.replaceAll("_", " ")}</h3>
         <p>Identity · {data.identity}</p>
         {data.verification && <p>Medicine check · {data.verification}</p>}
+        {data.verification.includes("Hand-to-mouth") && <p className="rounded-xl p-3 bg-amber-50 text-amber-950">
+          {data.dose === "self_reported" ? "Elder reported taking the dose." :
+            data.dose === "guardian_confirmed" ? "Guardian confirmed intake." : "Awaiting intake confirmation."}
+          {" "}Camera motion alone cannot confirm swallowing.
+        </p>}
         {data.due && canViewAlerts(currentRole) && ["sent","acknowledged","unsure","missed","retry1","retry2"].includes(data.dose) &&
           <button className="p-3 rounded-lg border border-teal-800" onClick={() => send("confirm", data.due)}>Confirm intake as guardian</button>}
         {data.snapshot.events.slice(0,5).map(e => <p key={e.id}>{new Date(e.ts).toLocaleTimeString("en-IN", {timeZone:"Asia/Kolkata"})} IST · {e.type}</p>)}

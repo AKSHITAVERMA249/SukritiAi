@@ -280,13 +280,19 @@ class Orchestrator:
             )
             state.reply_text = "Timeline retrieved using read-only Guardian tools."
         else:
+            # Only the current utterance drives safety classification and routing.
+            recent = state.routine_now.get("recent_dialogue")
+            message = state.text
+            if isinstance(recent, list) and recent:
+                turns = [line[:400] for line in recent[-10:] if isinstance(line, str)]
+                message = json.dumps({"recent_dialogue": turns, "current": state.text}, ensure_ascii=False)
             # Saathi companion (safe fallback for unknown or injection-guarded inputs)
             try:
                 resp = await asyncio.wait_for(
                     self._llm.generate(
                         LLMRequest(
                             system_prompt=self._saathi_prompt,
-                            user_message=state.text,
+                            user_message=message,
                             locale=state.locale,
                             timeout_s=LLM_TIMEOUT_SECONDS,
                         )

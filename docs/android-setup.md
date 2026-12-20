@@ -37,3 +37,13 @@ The build copies face-api and Tesseract runtime assets and licenses from install
 ## Limits
 
 A phone that is off, force-stopped, muted or out of earshot cannot reliably alert the elder. Test Do Not Disturb and vendor battery restrictions on the actual handset. Reopen after force-stop. Daily schedules are restored after reboot and unlock. Guardian demo events depend on an active client and connectivity. The demo does not guarantee remote escalation while the app is closed.
+
+## Hands-free test build 1.3
+
+The build script downloads pinned Vosk Android 0.3.47, JNA 5.13.0 and the small Hindi 0.22 model. Offline activation uses the local microphone foreground service. Android, Vosk, JNA and MediaPipe versions must be checked for compatibility with the target handset. The app uses local MediaPipe Hand Landmarker and face landmarks for a movement cue. Movement cannot verify swallowing.
+
+1. Enable hands-free while the app is visible. Read the microphone notice and grant notifications and microphone access. Wait for the ready message and keep media volume audible. An ongoing notification offers Stop. The service consumes battery and stops on force-stop or reboot. Open the app and enable it again.
+2. Lock the phone, say “सुकृति बेटा”, wait for the greeting and ask a short question. Pause for about two seconds. Ask five follow-ups. Say “बस बेटा” to return to standby. During a reply say the wake phrase again to interrupt. After two silent listening intervals the app returns to standby.
+3. Test ten activations with the intended speaker and test unrelated TV speech. Measure false wakes, delay, echo and battery drain. Test interruptions, no network, microphone revocation and simultaneous alarms. Active conversations require the hosted service. Never use this demo to monitor emergencies. The guardian event relay can be delayed until the app resumes.
+4. Share a fictional room and keep the guardian connected. Trigger an alarm during conversation. Tap OK, unlock, allow camera access and enroll with consent. Follow the head-turn prompt, show a single printed medicine name and strength, and keep face and hand in view. Use a harmless gesture for rehearsal. Never take an extra dose to test the camera.
+5. After a matched face, label and hand-to-mouth gesture, the camera closes. With hands-free active the app asks for an explicit report. “मैंने दवाई ले ली है” is a self-report. Test “मैंने दवाई नहीं ली है” and silence separately. Both should leave intake pending. The guardian sees distinct evidence and a separate confirmation control. A mismatched label or uncertain view must never auto-complete intake.

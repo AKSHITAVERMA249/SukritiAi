@@ -15,6 +15,7 @@ public class Ringer extends Service {
         Alarms.prefs(this).edit().putString("ringing",token)
             .putString("current",intent.getStringExtra("label"))
             .putLong("until", System.currentTimeMillis()+1800000).apply();
+        HandsFree.alarm();
         NotificationChannel channel = new NotificationChannel("medicine","Medicine alarms",NotificationManager.IMPORTANCE_HIGH);
         channel.setSound(null,null);
         channel.enableVibration(true);
