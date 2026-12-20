@@ -123,15 +123,16 @@ function speakReply(text: string): void {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
   try {
     stopActiveSpeech();
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = "hi-IN";
-    utter.rate = 0.96;
-    utter.pitch = 1.08;
     const voices = window.speechSynthesis.getVoices?.() ?? [];
-    const femaleHi = voices.find(v =>
-      /hi/i.test(v.lang) && /female|kalpana|swara|heera|lekha|aditi|neerja/i.test(v.name)
-    );
-    if (femaleHi) utter.voice = femaleHi;
+    const malePattern = /male|hemant|prabhat|madhur|ravi|arjun|shubh|\bman\b|\bguy\b|david|mark|alex|daniel|george/i;
+    const femalePattern = /female|kalpana|swara|heera|lekha|aditi|neerja|kajal|ananya|isha|priya|ritu|aarti/i;
+    const femaleHi = voices.find(v => /hi/i.test(v.lang) && femalePattern.test(v.name) && !malePattern.test(v.name));
+    if (!femaleHi) return;
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.voice = femaleHi;
+    utter.lang = "hi-IN";
+    utter.rate = 1.0;
+    utter.pitch = 1.1;
     window.speechSynthesis.speak(utter);
   } catch {
     // Ignore TTS errors on restricted browsers
@@ -848,10 +849,15 @@ export function ElderShell() {
     }
     setLastReply(replyText);
     setTranscript(prev => [...prev, {role:"saathi", text:replyText}]);
-    const playPromise = inlineTts?.audio_base64 && inlineTts.provider !== "mock"
-      ? playBase64Audio(inlineTts.audio_base64, inlineTts.mime_type ?? "audio/mpeg")
+    const usedInline = Boolean(inlineTts?.audio_base64 && inlineTts.provider !== "mock");
+    const playPromise = usedInline
+      ? playBase64Audio(inlineTts!.audio_base64!, inlineTts!.mime_type ?? "audio/mpeg")
       : playSarvamTts(replyText);
-    void playPromise.then(played => { if (!played) speakReply(replyText); });
+    void playPromise.then(async played => {
+      if (played) return;
+      const retried = usedInline ? await playSarvamTts(replyText) : false;
+      if (!retried) speakReply(replyText);
+    });
     navigate("/elder/chat");
   };
 

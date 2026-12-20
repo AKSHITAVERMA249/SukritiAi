@@ -93,6 +93,9 @@ def _require_key(provider: str, key: str) -> None:
         raise AdapterError(provider, None, "missing_api_key")
 
 
+DEFAULT_FEMALE_SPEAKER = "ritu"
+
+
 class LiveLLMAdapter(LLMAdapter):
     def __init__(self, settings: Settings, client: httpx.AsyncClient | None = None) -> None:
         self._s = settings
@@ -122,7 +125,7 @@ class LiveLLMAdapter(LLMAdapter):
             url = self._s.sarvam_api_url.rstrip("/") + "/v2/chat/completions"
             headers = {"api-subscription-key": self._s.sarvam_api_key}
             payload["model"] = "sarvam-105b-conversations"
-            payload["max_tokens"] = request.max_tokens or 180
+            payload["max_tokens"] = request.max_tokens or 110
         elif request.max_tokens is not None:
             payload["max_tokens"] = request.max_tokens
         async with _use_client(self._client) as client:
@@ -260,8 +263,8 @@ class LiveSttTtsAdapter(SttTtsAdapter):
                 json_body={
                     "text": text,
                     "target_language_code": lang_code,
-                    "speaker": "ritu",
-                    "pace": 0.98,
+                    "speaker": DEFAULT_FEMALE_SPEAKER,
+                    "pace": 1.04,
                     "model": "bulbul:v3",
                     "speech_sample_rate": 16000,
                     "output_audio_codec": "mp3",

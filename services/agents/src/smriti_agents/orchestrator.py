@@ -284,7 +284,7 @@ class Orchestrator:
                         locale=state.locale,
                         timeout_s=min(10.0, LLM_TIMEOUT_SECONDS),
                         history=history,
-                        max_tokens=180,
+                        max_tokens=110,
                     )
                 ),
                 timeout=min(10.0, LLM_TIMEOUT_SECONDS),
