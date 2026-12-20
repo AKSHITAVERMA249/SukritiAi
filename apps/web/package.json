@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
+    "dev": "node prepare-models.mjs && vite",
+    "build": "node prepare-models.mjs && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "tsc -p tsconfig.json --noEmit",
@@ -14,9 +14,11 @@
   "dependencies": {
     "@smriti/shared": "workspace:*",
     "@supabase/supabase-js": "^2.120.1",
+    "@vladmandic/face-api": "1.7.15",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "react-router-dom": "^6.28.0"
+    "react-router-dom": "^6.28.0",
+    "tesseract.js": "6.0.1"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "^6.6.3",

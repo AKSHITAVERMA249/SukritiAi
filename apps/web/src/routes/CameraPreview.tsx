@@ -1,53 +1,145 @@
+import { useSetup } from "../lib/demoProfile";
 import { useEffect, useRef, useState } from "react";
+import { forgetFace, hasFace, scanFace } from "../lib/faceCheck";
+import { readPackage } from "../lib/packageCheck";
+import { send } from "../lib/rehearsal";
 
-export function CameraPreview({ onClose }: { onClose: () => void }) {
+interface CameraProps {
+  onClose: () => void;
+  label: string;
+  doseId: string;
+}
+
+export function CameraPreview({ onClose, label, doseId }: CameraProps) {
   const video = useRef<HTMLVideoElement>(null);
+  const task = useRef<AbortController | null>(null);
+  const setup = useSetup();
+  const allowFace = !setup || setup.face === true;
+  const [front, setFront] = useState(allowFace);
+  const [ready, setReady] = useState(false);
+  const [enrolled, setEnrolled] = useState(false);
+  const [consent, setConsent] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("कैमरा खुल रहा है…");
+  const [result, setResult] = useState("");
+  const [readout, setReadout] = useState("");
+
+  useEffect(() => {
+    void hasFace().then(setEnrolled).catch(() => setResult("Face storage unavailable"));
+    function close() {
+      task.current?.abort();
+      onClose();
+    }
+    function checkVisibility() { if (document.hidden) close(); }
+    const timer = window.setTimeout(close,120000);
+    document.addEventListener("visibilitychange",checkVisibility);
+    window.addEventListener("pagehide",close);
+    return () => {
+      task.current?.abort();
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange",checkVisibility);
+      window.removeEventListener("pagehide",close);
+    };
+  },[onClose]);
 
   useEffect(() => {
     let stopped = false;
     let stream: MediaStream | undefined;
-    function stop() {
-      stopped = true;
-      stream?.getTracks().forEach(track => track.stop());
-    }
-    function close() {
-      stop();
-      onClose();
-    }
-    function checkVisibility() {
-      if (document.hidden) close();
-    }
+    setReady(false);
     async function start() {
-      if (stopped) return;
-      if (document.hidden) return close();
+      if (stopped || document.hidden) return;
       try {
-        const media = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-        stream = media;
-        if (stopped || document.hidden || !video.current) return stop();
-        video.current.srcObject = media;
-        setMessage("कैमरा चालू है। दवाई दिखाएँ।");
+        stream = await navigator.mediaDevices.getUserMedia({
+          video:{facingMode:{ideal:front ? "user" : "environment"},width:{ideal:1280}},audio:false
+        });
+        if (stopped || document.hidden || !video.current) {
+          stream.getTracks().forEach(track => track.stop());
+          return;
+        }
+        video.current.srcObject = stream;
+        setMessage(front ? "कैमरा चालू है • चेहरा दिखाएँ" : "कैमरा चालू है • दवाई का नाम और मात्रा दिखाएँ");
+        setReady(true);
       } catch {
         if (!stopped) setMessage("कैमरा नहीं खुला। परिवार से पुष्टि करें।");
       }
     }
     queueMicrotask(() => void start());
-    const timer = window.setTimeout(close, 120000);
-    document.addEventListener("visibilitychange", checkVisibility);
-    window.addEventListener("pagehide", close);
     return () => {
-      stop();
-      clearTimeout(timer);
-      document.removeEventListener("visibilitychange", checkVisibility);
-      window.removeEventListener("pagehide", close);
+      stopped = true;
+      stream?.getTracks().forEach(track => track.stop());
     };
-  }, [onClose]);
+  }, [front]);
+
+  async function check() {
+    if (!video.current || busy || !ready || document.hidden) return;
+    const controller = new AbortController();
+    task.current = controller;
+    const signal = controller.signal;
+    setBusy(true);
+    setReadout("");
+    setResult("जाँच जारी है…");
+    try {
+      if (front) {
+        if (!allowFace || (!enrolled && !consent)) return;
+        const decision = await scanFace(video.current,!enrolled,setResult,signal);
+        if (signal.aborted) return;
+        if (decision === "enrolled") {
+          setEnrolled(true);
+          setConsent(false);
+          setResult("चेहरा सेव हुआ। अब जाँच करें।");
+        } else if (decision === "retry") {
+          setResult("जाँच अधूरी है। रोशनी में दोबारा कोशिश करें।");
+        } else {
+          send(decision,doseId);
+          setResult(decision === "face_same" ? "चेहरा मिला • Face matched" : "चेहरा नहीं मिला • Check with family");
+        }
+      } else {
+        const check = await readPackage(video.current,label,signal,setup?.medicines.map(m => m.label));
+        if (signal.aborted) return;
+        send(check.result,doseId);
+        setReadout(check.text);
+        setResult({
+          package_match:"नाम और मात्रा मिले • Label matches",
+          package_conflict:"रुकिए। दवाई या मात्रा अलग है। परिवार से जाँच करवाएँ।",
+          package_unclear:"मिलान नहीं हुआ। नाम और मात्रा साफ़ दिखाएँ।"
+        }[check.result]);
+      }
+    } catch {
+      if (!signal.aborted) setResult("जाँच नहीं हो सकी। फिर कोशिश करें या परिवार से पूछें।");
+    } finally {
+      if (!signal.aborted) setBusy(false);
+    }
+  }
 
   return (
-    <div className="space-y-3">
-      <p role="status" className="text-xl font-bold">{message}</p>
-      <video autoPlay muted playsInline ref={video} className="w-full max-h-[38vh] rounded-xl bg-stone-900" />
-      <p className="text-lg">सिर्फ़ प्रीव्यू • दवाई की पुष्टि बाकी है</p>
+    <div className="space-y-3 text-lg">
+      <p role="status" className="font-bold">{message}</p>
+      <video autoPlay muted playsInline ref={video}
+        className={`w-full max-h-[33vh] rounded-xl bg-stone-900 ${front ? "-scale-x-100" : ""}`} />
+      <p aria-live="polite" className="font-bold text-teal-950">{result}</p>
+      {readout && <p className="break-words bg-stone-100 p-2">{readout}</p>}
+      {front && !enrolled && <label className="block text-left">
+        <input className="size-6 mr-2" type="checkbox" checked={consent} disabled={busy}
+          onChange={e => setConsent(e.target.checked)} />
+        मैं पहचान की जाँच के लिए इसी फ़ोन पर अपने चेहरे का कोड सेव करने की अनुमति देता/देती हूँ। इसे कभी भी मिटा सकते हैं।
+      </label>}
+      <button className="w-full rounded-xl bg-teal-800 text-white p-4 font-bold disabled:opacity-50"
+        disabled={!ready || busy || (front && !enrolled && !consent)} onClick={check}>
+        {front ? enrolled ? "चेहरा जाँचें • Verify face" : "चेहरा सेव करें • Enroll" : "पैकेट पढ़ें • Scan label"}
+      </button>
+      <button className="w-full min-h-14 rounded-xl border-2 border-teal-800" hidden={!allowFace} disabled={busy}
+        onClick={() => {setFront(!front);setResult("");setReadout("");setReady(false);}}>
+        {front ? "दवाई दिखाएँ • Scan medicine" : "चेहरा दिखाएँ • Face check"}
+      </button>
+      {enrolled && <button className="min-h-12 underline text-red-800" onClick={async () => {
+        task.current?.abort();
+        setBusy(false);
+        await forgetFace();
+        setEnrolled(false);
+        setConsent(false);
+        setResult("चेहरे का कोड मिटा दिया गया।");
+      }}>चेहरा हटाएँ • Delete face</button>}
+      <p>दवाई की पुष्टि बाकी है। पैकेट की जाँच से गोली लेने की पुष्टि नहीं होती।</p>
       <button className="min-h-14 w-full rounded-xl border-2 border-teal-800 text-xl" onClick={onClose}>बंद करें</button>
     </div>
   );

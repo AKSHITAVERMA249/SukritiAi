@@ -1,26 +1,31 @@
-# Android Elder App Setup & Real-Device Matrix (M8A)
+# Sukriti Saathi Android test build
 
-Covers SPEC R-6.5(a), R-6.5(d), R-6.5a, and R-6.5b using Capacitor wrapping `apps/web` (`/elder`).
+The APK uses a Java WebView with local assets, Android AlarmManager and a foreground audio service. It requires Android 8+ and a current Android System WebView. Use fictional demo records only.
 
-## Build APK (run on a machine with Android Studio / JDK 17+)
+## Phone rehearsal
+
+1. Open Sukriti Saathi and tap **Enable alarms**. Allow notifications, then tap again if needed to allow **Alarms & reminders**. Raise the alarm volume.
+2. Under **Test alarm settings**, use **Daily medicine setup** for recurring times in India, or enter a printed name and strength and set a 30-second test. Lock the phone. The alarm should play the bundled Hindi clip with a notification.
+3. Tap **OK**, unlock and grant camera access. If setup is saved, enable camera and face consent there first. With consent, enroll one face in even light, follow the turn prompt, then tap **Verify face** separately. **Delete face** removes the local template.
+4. Tap **Scan medicine**, frame a single English label with name and strength, then tap **Scan label**. Check a wrong strength in a separate test. Treat unclear results as needing review. The scanner cannot identify loose pills, count tablets or verify swallowing. Intake is recorded separately.
+5. Use **Share with guardian** then **Share demo room**. Open that link on another device and choose Guardian. Keep both clients online. Anyone with the link can control the room. Only check outcomes are shared by the camera flow.
+
+## Build from the repository root
+
+Use a JDK with javac, Android SDK 35 and build-tools 35. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY for optional shared rooms. Never bundle a privileged key.
+
 ```bash
-pnpm --filter @smriti/web build
-cd apps/web
-pnpm add @capacitor/core @capacitor/cli @capacitor/android
-npx cap add android
-npx cap sync android
-cd android && ./gradlew assembleDebug
+pnpm install --frozen-lockfile
+VITE_AGENTS_BASE_URL=https://sukritiai.vercel.app/api pnpm --filter @smriti/web build
+export ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
+export BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+export TEST_KEY="$HOME/sukriti-test.keystore"
+bash apps/web/android/build-test.sh
 ```
-APK output: `apps/web/android/app/build/outputs/apk/debug/app-debug.apk`.
 
-## Required Native Permissions & Resources
-- `SCHEDULE_EXACT_ALARM` / `USE_EXACT_ALARM` (offline exact medicine alarms)
-- `USE_FULL_SCREEN_INTENT` (locked-screen alarm notification with fallback to tappable notification)
-- `RECEIVE_BOOT_COMPLETED` (re-register future alarms from local schedule snapshot on reboot)
-- `POST_NOTIFICATIONS` (Android 13+)
-- `CAMERA` (opened ONLY after explicit OK tap on current reminder, never on alarm ring)
-- `RECORD_AUDIO` (Boliye voice button)
-- Bundled offline audio: `res/raw/dawai_reminder_hi.wav` — *"अम्मा, दवाई ले लो, टाइम हो गया है।"*
+The script creates a debug key and verifies apps/web/android/app/build/Sukriti-Saathi-test.apk. Keep this key local. Use release signing for distribution.
+
+The build copies face-api and Tesseract runtime assets and licenses from installed dependencies. English OCR data comes from [Tesseract tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast/blob/main/eng.traineddata) under Apache 2.0. Camera frames are processed locally. The browser stores a face descriptor encrypted with a local key in IndexedDB. The head-turn challenge is a demo check with no certified spoof protection.
 
 ## Real-Device Test Matrix (record before final demo)
 | Device / OS | Locked offline alarm + Hindi voice | Survives reboot & Doze | Camera stays off until OK | Battery/Autostart note |
@@ -29,5 +34,6 @@ APK output: `apps/web/android/app/build/outputs/apk/debug/app-debug.apk`.
 | Samsung / OneUI (Android 13/14) | Pending | Pending | Pending | Add to Never Sleeping Apps |
 | Oppo / ColorOS (Android 13/14) | Pending | Pending | Pending | Allow background activity |
 
-## Known Device Limitations (R-6.5b)
-Alarm audibility depends on phone power, DND settings, alarm volume, and proximity. The server-side Care Engine watchdog continues missed-dose escalation even when the phone is off or unreachable.
+## Limits
+
+A phone that is off, force-stopped, muted or out of earshot cannot reliably alert the elder. Test Do Not Disturb and vendor battery restrictions on the actual handset. Reopen after force-stop. Daily schedules are restored after reboot and unlock. Guardian demo events depend on an active client and connectivity. The demo does not guarantee remote escalation while the app is closed.

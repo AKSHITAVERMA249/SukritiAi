@@ -6,7 +6,7 @@ import {
 import type { GuardianLiveSnapshot, LiveAlertRow } from "./liveData";
 import { getSupabaseClient } from "./supabase";
 
-const kinds = ["reset", "due", "advance", "sos", "symptom", "urgent", "wrong", "match", "other",
+const kinds = ["face_same", "face_different", "package_match", "package_conflict", "package_unclear", "reset", "due", "advance", "sos", "symptom", "urgent", "wrong", "match", "other",
   "photo", "refill", "report", "confirm", "ack", "ack_secondary", "resolve", "privacy",
   "signal", "ack_dose", "low", "uncertain"] as const;
 type Kind = typeof kinds[number];
@@ -94,6 +94,28 @@ export function project(actions: Action[]) {
       case "symptom":
         ring = "";
         record(kind === "sos" ? "Emergency SOS" : "Emergency symptom reported", "S4");
+        break;
+      case "face_same":
+      case "face_different":
+        if (target !== due) break;
+        identity = kind === "face_same" ? "Face matched on device" : "Face did not match";
+        record(identity, kind === "face_same" ? null : "S2");
+        break;
+      case "package_match":
+      case "package_unclear":
+      case "package_conflict":
+        if (target !== due || isIntakeTakenState(dose)) break;
+        if (kind === "package_conflict") {
+          verification = "mismatch";
+          dose = "mismatch";
+          record("Medicine or strength differs · check medicine", "S3");
+        } else if (kind === "package_match") {
+          verification = "Package label matched";
+          record(verification);
+        } else {
+          verification = "Label unclear";
+          record(verification, "S2");
+        }
         break;
       case "wrong":
       case "uncertain": {
@@ -234,3 +256,5 @@ export function startRehearsal() {
   window.dispatchEvent(new Event("rehearsal"));
 }
 if (invite === room) startRehearsal();
+
+export function currentDose() { return state.due; }

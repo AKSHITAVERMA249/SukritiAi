@@ -45,7 +45,7 @@ describe("M8: Elder app (/elder)", () => {
       expect(getUserMedia).not.toHaveBeenCalled();
       fireEvent.click(screen.getByRole("button", { name: /ठीक है/ }));
       await screen.findByText(/कैमरा चालू/);
-      expect(getUserMedia).toHaveBeenCalledWith({ video: true, audio: false });
+      expect(getUserMedia).toHaveBeenCalledWith({ video: expect.any(Object), audio: false });
       vi.spyOn(document, "hidden", "get").mockReturnValue(true);
       fireEvent(document, new Event("visibilitychange"));
       expect(stop).toHaveBeenCalled();

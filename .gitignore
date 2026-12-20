@@ -34,3 +34,4 @@ supabase/.temp/
 # Android / Capacitor build artifacts
 apps/web/android/app/build/
 apps/web/android/.gradle/
+apps/web/public/checks/runtime/

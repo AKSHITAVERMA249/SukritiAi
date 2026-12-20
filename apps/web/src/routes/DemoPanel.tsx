@@ -1,3 +1,4 @@
+import { android } from "../lib/android";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { connectRoom, startRehearsal, room, send, useRoom } from "../lib/rehearsal";
@@ -5,9 +6,8 @@ import { isSupabaseConfigured } from "../lib/supabase";
 
 const scenarios = [
   ["due", "Start medicine alarm"], ["advance", "+10 min"], ["sos", "SOS"],
-  ["symptom", "Emergency symptom"], ["wrong", "Wrong pill"], ["uncertain", "Unclear pill"],
+  ["symptom", "Emergency symptom"],
   ["low", "Low stock"], ["refill", "Restock +30"], ["signal", "Health question"],
-  ["match", "Matching face"], ["other", "Different face"], ["photo", "Photo replay"]
 ] as const;
 
 export function DemoPanel() {
@@ -17,15 +17,15 @@ export function DemoPanel() {
   function share() {
     localStorage.setItem("sukriti.share." + room, "yes");
     connectRoom();
-    setLink(location.origin + "/#room=" + room);
+    setLink((android ? "https://sukritiai.vercel.app" : location.origin) + "/#room=" + room);
   }
   return (
     <main className="max-w-3xl mx-auto space-y-5 p-5">
       <h1 className="text-3xl font-bold text-teal-900">Sukriti AI · Demo</h1>
-      <p>Use fictional data. Alerts appear in the guardian dashboard only. Pill and face checks use synthetic inputs.</p>
+      <p>Use fictional data. Alerts appear in the guardian dashboard only. Open the elder camera to check a face or read a printed medicine label.</p>
       <nav className="flex flex-wrap gap-3">
-        <Link className="bg-teal-800 text-white rounded-xl p-4" to="/elder" target="_blank">Open elder</Link>
-        <Link className="bg-teal-800 text-white rounded-xl p-4" to="/guardian" target="_blank">Open guardian</Link>
+        <Link className="bg-teal-800 text-white rounded-xl p-4" to="/elder" target={android ? "_self" : "_blank"}>Open elder</Link>
+        <Link className="bg-teal-800 text-white rounded-xl p-4" to="/guardian" target={android ? "_self" : "_blank"}>Open guardian</Link>
         {isSupabaseConfigured() && <button className="underline" onClick={share}>Share demo room</button>}
       </nav>
       <p role="status">{data.connection} · Keep one joined tab open when adding devices.</p>
@@ -34,7 +34,8 @@ export function DemoPanel() {
       </label>}
       <section className="rounded-xl bg-white border p-4 space-y-2">
         <h2 className="font-bold">Dose +{data.minutes} min · {data.dose.replaceAll("_", " ")}</h2>
-        <p>{data.units} units left · Identity simulation · {data.identity}</p>
+        <p>{data.units} units left · Identity · {data.identity}</p>
+        {data.verification && <p>Medicine check · {data.verification}</p>}
         <p>Activity monitoring · {data.monitoring ? "On" : "Off"}</p>
       </section>
       <section className="grid grid-cols-2 sm:grid-cols-3 gap-3">

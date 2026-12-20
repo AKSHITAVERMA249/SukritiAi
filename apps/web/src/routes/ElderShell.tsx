@@ -1,5 +1,6 @@
+import { android, syncDaily } from "../lib/android";
 import { useSetup } from "../lib/demoProfile";
-import { send, startRehearsal, useRoom } from "../lib/rehearsal";
+import { currentDose, send, startRehearsal, useRoom } from "../lib/rehearsal";
 import { CameraPreview } from "./CameraPreview";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, Route, Routes, useLocation, useNavigate } from "react-router-dom";
@@ -133,10 +134,19 @@ function ElderHome({
 }) {
 
   const setup = useSetup();
+  const [enabled,setEnabled] = useState(android?.enabled());
+  useEffect(() => {
+    const refresh = () => setEnabled(android?.enabled());
+    window.addEventListener("focus",refresh);
+    return () => window.removeEventListener("focus",refresh);
+  },[]);
   const [secondsInput, setSecondsInput] = useState(5);
 
   return (
     <main className="my-6 space-y-5">
+      {android && <button className="w-full rounded-xl p-4 border-2 border-teal-800" onClick={() => android?.permissions()}>
+        {enabled ? "फ़ोन अलार्म चालू है • Alarm settings" : "अलार्म की अनुमति दें • Enable alarms"}
+      </button>}
       <section
         aria-label="Aaj ki dawai"
         className="rounded-2xl bg-white border-2 border-teal-700 p-6 shadow-sm space-y-3"
@@ -165,6 +175,10 @@ function ElderHome({
         className="rounded-2xl bg-white border-2 border-amber-500 p-5 shadow-sm space-y-3"
       >
         <summary className="cursor-pointer text-lg font-bold text-amber-950 min-h-12 py-2">डेमो अलार्म / Test alarm settings</summary>
+        {android && <nav className="flex flex-wrap gap-5 py-3 text-teal-900 underline">
+          <Link to="/guardian/onboarding">Daily medicine setup</Link>
+          <Link to="/demo">Share with guardian</Link>
+        </nav>}
         <div className="flex flex-wrap gap-2">
           <input
             aria-label="Medicine name"
@@ -227,7 +241,7 @@ function ElderReminderScreen({
         <h2 className="text-3xl font-bold break-words">{label}</h2>
         {["self_reported","guardian_confirmed"].includes(data.dose) ? <p>दवाई दर्ज हो गई है।</p>
           : data.dose === "mismatch" ? <p>परिवार से संपर्क करें।</p>
-          : camera ? <CameraPreview onClose={closeCamera} /> : (
+          : camera ? <CameraPreview key={data.due} doseId={data.due} label={label} onClose={closeCamera} /> : (
           <>
             <p className="text-lg">{setup?.camera === false ? "कैमरा बंद है।" : "OK दबाने पर कैमरा खुलेगा। वीडियो सेव नहीं होगा।"}</p>
             <button type="button" onClick={onAcknowledge}
@@ -367,6 +381,10 @@ export function ElderShell() {
     if (!setup?.camera) closeCamera();
   }, [setup?.camera]);
   useEffect(() => {
+    if (android) {
+      syncDaily(setup?.medicines ?? []);
+      return;
+    }
     if (!setup?.medicines.length) return;
     function checkSchedule() {
       const now = new Date(Date.now() + 330 * 60000).toISOString();
@@ -392,6 +410,7 @@ export function ElderShell() {
   useEffect(() => {
     if (location.pathname.replace(/\/$/, "") !== "/elder/reminder") closeCamera();
   }, [location.pathname, closeCamera]);
+  const nativeRinging = useRef(false);
   const alarmTickRef = useRef<number | null>(null);
   const alarmRepeatRef = useRef<number | null>(null);
 
@@ -427,7 +446,8 @@ export function ElderShell() {
   };
 
   useEffect(() => {
-    if (data.ring) triggerRingingAlarm(activeAlarmLabel);
+    if (data.ring && android && nativeRinging.current) setAlarmRinging(true);
+    else if (data.ring) triggerRingingAlarm(activeAlarmLabel);
     else stopAlarmLoop();
     return stopAlarmLoop;
   }, [data.ring]);
@@ -437,8 +457,10 @@ export function ElderShell() {
   }, []);
 
   useEffect(() => {
-    if (data.verification || ["self_reported", "guardian_confirmed", "missed"].includes(data.dose)) {
+    if (data.verification === "mismatch" || ["self_reported", "guardian_confirmed", "missed"].includes(data.dose)) {
       closeCamera();
+      if (nativeRinging.current) android?.stop();
+      nativeRinging.current = false;
     }
     setReminderState(data.dose);
   }, [data.dose, data.verification, closeCamera]);
@@ -448,6 +470,20 @@ export function ElderShell() {
     stopAlarmLoop();
     setActiveAlarmLabel(label);
     setAlarmCountdown(seconds);
+    if (android) {
+      setAlarmCountdown(null);
+      if (!android.test(seconds,label)) android.permissions();
+      else {
+        setAlarmCountdown(seconds);
+        const until = Date.now() + seconds * 1000;
+        alarmTickRef.current = window.setInterval(() => {
+          const left = Math.ceil((until - Date.now()) / 1000);
+          setAlarmCountdown(left > 0 ? left : null);
+          if (left <= 0 && alarmTickRef.current) window.clearInterval(alarmTickRef.current);
+        }, 500);
+      }
+      return;
+    }
     // Unlock audio on user gesture
     playAlarmChime();
     let left = seconds;
@@ -496,6 +532,8 @@ export function ElderShell() {
   }, []);
 
   const handleAckReminder = () => {
+    android?.stop();
+    nativeRinging.current = false;
     stopAlarmLoop();
     if (alarmTickRef.current) window.clearInterval(alarmTickRef.current);
     setAlarmCountdown(null);
@@ -503,6 +541,31 @@ export function ElderShell() {
     setCamera(setup?.camera !== false);
     setReminderState((prev) => transitionReminderState(prev, { type: "ACKNOWLEDGE" }).nextState);
   };
+
+  useEffect(() => {
+    if (!android) return;
+    const handleNative = (event: Event) => {
+      const {label,ok} = (event as CustomEvent<{label:string;ok:boolean}>).detail;
+      if (label) setActiveAlarmLabel(label);
+      if (!nativeRinging.current) {
+        nativeRinging.current = true;
+        send("due");
+      }
+      if (ok) {
+        nativeRinging.current = false;
+        send("ack_dose", currentDose());
+        stopAlarmLoop();
+        navigate("/elder/reminder");
+        setCamera(setup?.camera !== false);
+      }
+    };
+    window.addEventListener("nativeAlarm",handleNative);
+    android.ready();
+    return () => {
+      window.removeEventListener("nativeAlarm",handleNative);
+      android?.leave();
+    };
+  },[navigate,setup?.camera]);
 
   const handleUtterance = async (text: string) => {
     let replyText = "";
@@ -685,6 +748,8 @@ export function ElderShell() {
 
   const handleSosTap = () => {
     closeCamera();
+    android?.stop();
+    nativeRinging.current = false;
     stopAlarmLoop();
     if (alarmTickRef.current) window.clearInterval(alarmTickRef.current);
     setAlarmCountdown(null);
