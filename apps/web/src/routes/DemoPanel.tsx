@@ -21,7 +21,10 @@ export function DemoPanel() {
   }
   return (
     <main className="max-w-3xl mx-auto space-y-5 p-5">
-      <h1 className="text-3xl font-bold text-teal-900">Sukriti AI · Demo</h1>
+      <div className="flex items-center gap-3">
+        <img src="/sukriti.svg" alt="" width="52" height="52" />
+        <h1 className="text-3xl font-bold text-teal-900">Sukriti AI · Demo</h1>
+      </div>
       <p>Use fictional data. Alerts appear in the guardian dashboard only. Open the elder camera to check a face or read a printed medicine label.</p>
       <nav className="flex flex-wrap gap-3">
         <Link className="bg-teal-800 text-white rounded-xl p-4" to="/elder" target={android ? "_self" : "_blank"}>Open elder</Link>

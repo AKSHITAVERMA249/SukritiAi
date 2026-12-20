@@ -306,7 +306,8 @@ export function GuardianShell() {
     <RequireGuardianAuth>
       <div className="guardian min-h-screen bg-stone-50 text-stone-900">
         <header className="border-b border-stone-200 bg-white px-6 py-4 flex flex-wrap items-center justify-between gap-3">
-          <div>
+          <div className="flex items-center gap-3">
+            <img src="/sukriti.svg" alt="" width="48" height="48" />
             <h1 className="text-lg font-bold text-teal-800">Sukriti AI · Guardian Dashboard</h1>
 
           </div>

@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="512" height="512" role="img" aria-label="Sukriti AI">
+  <defs>
+    <linearGradient id="jade" x2=".7" y2="1">
+      <stop stop-color="#159B8B"/><stop offset="1" stop-color="#005253"/>
+    </linearGradient>
+    <clipPath id="round"><circle cx="128" cy="128" r="128"/></clipPath>
+  </defs>
+  <g clip-path="url(#round)">
+    <circle cx="128" cy="128" r="128" fill="url(#jade)"/>
+    <circle cx="128" cy="55" r="36" fill="#CADFDA"/>
+    <path fill="#FFFEF2" d="M93 52a36 36 0 0 1 65-18q-31-14-65 18"/>
+    <path fill="#FFD16C" d="M95 56q33-23 66 0l-2 10H97Z"/>
+    <path fill="#B7D4D2" d="M58 146C32 84 76 48 128 48s96 36 70 98Z"/>
+    <path fill="#FFFCED" d="M33 257q6-66 95-78 89 12 95 78Z"/>
+    <path fill="#F7A16D" d="M104 169h48v31l-24 20-24-20Z"/>
+    <g fill="#FFBF87"><circle cx="61" cy="140" r="15"/><circle cx="195" cy="140" r="15"/></g>
+    <g fill="#FFD25B"><circle cx="61" cy="160" r="8"/><circle cx="195" cy="160" r="8"/></g>
+    <path fill="#FFCE9E" d="M63 108q0-48 65-48t65 48v23c0 40-31 65-65 65s-65-25-65-65Z"/>
+    <path fill="#FFFDF1" d="M52 125C38 76 78 47 128 47c51 0 87 30 76 78-12-28-53-22-76-56-20 32-60 28-76 56Z"/>
+    <path fill="#D5E5DF" d="M64 91q18-29 52-31-23 7-52 31m128 0q-18-29-52-31 23 7 52 31"/>
+    <circle cx="128" cy="101" r="6.8" fill="#D74437"/>
+    <g fill="#F68D73"><ellipse cx="82" cy="155" rx="11" ry="6"/><ellipse cx="174" cy="155" rx="11" ry="6"/></g>
+    <g stroke="#123E41" fill="none" stroke-width="6" stroke-linecap="round">
+      <circle cx="95" cy="132" r="25"/><circle cx="161" cy="132" r="25"/>
+      <path d="M120 130q8-6 16 0m-66-4-10-3m126 3 10-3M86 134q9-13 18 0m48 0q9-13 18 0"/>
+      <path d="M114 166q14 13 28 0"/>
+    </g>
+    <path fill="#55CFB4" d="M33 258q4-47 48-63l95 63Z"/>
+    <path fill="#0D9484" d="M222 258q-4-47-46-63l-95 63Z"/>
+    <path fill="#FFCE67" d="M163 258h13l-94-63-8 4Z"/>
+    <path fill="#FA6454" stroke="#FFFBE9" stroke-width="5" d="M128 241c-7-5-24-16-24-27 0-14 17-18 24-6 7-12 24-8 24 6 0 11-17 22-24 27Z"/>
+  </g>
+</svg>

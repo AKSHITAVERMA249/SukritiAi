@@ -36,6 +36,7 @@ export function LoginPage() {
     <main className="min-h-screen bg-stone-50 flex items-center justify-center p-6">
       <div className="w-full max-w-md rounded-2xl bg-white border border-stone-200 p-6 shadow-sm space-y-5">
         <div>
+          <img src="/sukriti.svg" alt="Sukriti AI" width="64" height="64" className="mb-3" />
           <h1 className="text-2xl font-bold text-teal-800">Guardian Sign In</h1>
           <p className="text-sm text-stone-600 mt-1">
             Sign in with email or phone OTP (Supabase Auth).

@@ -1,9 +1,21 @@
 {
-  "name": "Smriti AI (SUKRIti AI)",
-  "short_name": "Smriti AI",
+  "name": "Sukriti AI",
+  "short_name": "Sukriti AI",
   "start_url": "/elder",
   "display": "standalone",
   "background_color": "#fafaf9",
   "theme_color": "#0f766e",
-  "lang": "hi"
+  "lang": "hi",
+  "icons": [
+    {
+      "src": "/sukriti-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/sukriti-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
 }

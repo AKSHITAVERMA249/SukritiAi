@@ -785,7 +785,10 @@ export function ElderShell() {
           )}
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h1 className="text-2xl font-bold text-teal-900">Namaste, {setup?.name ?? "Amma"}</h1>
+              <div className="flex items-center gap-3 mb-2">
+                <img src="/sukriti.svg" alt="Sukriti AI" width="52" height="52" className="shrink-0" />
+                <h1 className="text-2xl font-bold text-teal-900">Namaste, {setup?.name ?? "Amma"}</h1>
+              </div>
               <p className="text-lg text-stone-700">मैं साथी हूँ। बात करने के लिए बोलिए दबाएँ।</p>
             </div>
             <span className="text-lg font-medium bg-teal-100 text-emerald-900 px-3 py-1 rounded-full">

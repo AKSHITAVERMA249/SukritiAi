@@ -9,7 +9,8 @@ import { LoginPage } from "./routes/LoginPage";
 function Landing() {
   return (
     <main className="min-h-screen flex flex-col items-center justify-center p-6 text-center bg-stone-50">
-      <h1 className="text-3xl font-bold text-teal-800">Sukriti AI</h1>
+      <img src="/sukriti.svg" alt="" width="120" height="120" className="mb-4" />
+      <h1 className="text-4xl font-bold tracking-tight text-teal-900">Sukriti AI</h1>
       <p className="mt-2 max-w-md text-stone-700 text-lg">
         Dost jo health ka dhyaan rakhe aur emergency mein family ko bata de.
       </p>
