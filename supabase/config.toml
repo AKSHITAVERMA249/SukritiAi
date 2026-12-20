@@ -21,3 +21,7 @@ site_url = "http://localhost:5173"
 additional_redirect_urls = ["http://localhost:5173/elder", "http://localhost:5173/guardian"]
 jwt_expiry = 3600
 enable_signup = true
+
+[functions.elder-memory]
+# This endpoint authenticates single-use codes and device credentials in the private RPC.
+verify_jwt = false

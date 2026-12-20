@@ -8,6 +8,8 @@ import java.nio.charset.StandardCharsets;
 import org.json.*;
 
 final class VoiceApi {
+    private final android.content.Context context;
+    VoiceApi(android.content.Context context){this.context=context;}
     private volatile HttpURLConnection active;
     void cancel() {
         HttpURLConnection connection=active;
@@ -22,6 +24,7 @@ final class VoiceApi {
             c.setInstanceFollowRedirects(false);
             c.setRequestMethod("POST");
             c.setDoOutput(true);
+            if(route.equals("orchestrate")) PrivateMemory.attach(context,c);
             c.setRequestProperty("Content-Type","application/json");
             try(OutputStream out=c.getOutputStream()){out.write(data.put("locale","hi").toString().getBytes(StandardCharsets.UTF_8));}
             if(c.getResponseCode()!=200) throw new IOException("Voice service unavailable");

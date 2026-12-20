@@ -18,7 +18,7 @@ public final class HandsFree extends Service {
     static volatile boolean medicine;
     static void alarm(){ HandsFree s=live; if(s!=null) s.interruptTurn(); }
     static final String STOP="com.smriti.elder.STOP";
-    private final VoiceApi api=new VoiceApi();
+    private final VoiceApi api=new VoiceApi(this);
     private final String id=UUID.randomUUID().toString();
     private volatile boolean stopped,manual;
     private volatile String requested="",confirmed="";
@@ -230,7 +230,7 @@ public final class HandsFree extends Service {
         }
     }
     private void converse() throws Exception {
-        boolean asked=false;
+        boolean asked=false,usedRecall=false;
         while(!stopped){
             byte[] pcm=listen();
             check();
@@ -249,10 +249,14 @@ public final class HandsFree extends Service {
             if(words.matches("(बस बेटा|बस सुकृति|बाद में बात करते हैं|गुड नाइट|good night|stop|बस करो|बंद करो)")){
                 play(R.raw.bye,null);return;
             }
+            boolean unlocked=PrivateMemory.open(this);
+            if(!unlocked && usedRecall) history.clear();
+            usedRecall=unlocked;
             JSONObject result=api.post("orchestrate",new JSONObject().put("elder_id",id)
                 .put("trigger","elder_utterance").put("text",text)
                 .put("routine_now",new JSONObject().put("recent_dialogue",new JSONArray(history))));
             check();
+            if(unlocked && !PrivateMemory.open(this)) return;
             String reply=result.getString("reply_text");
             JSONObject safety=result.optJSONObject("safety_verdict");
             String level=safety==null?"":safety.optString("severity");
@@ -265,6 +269,7 @@ public final class HandsFree extends Service {
             state("जवाब तैयार है…");
             JSONObject tts=api.post("tts",new JSONObject().put("text",reply));
             check();
+            if(unlocked && !PrivateMemory.open(this)) return;
             play(0,Base64.decode(tts.getString("audio_base64"),Base64.DEFAULT));
         }
     }

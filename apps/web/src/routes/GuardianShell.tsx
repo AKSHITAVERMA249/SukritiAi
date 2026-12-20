@@ -1,3 +1,4 @@
+import { MemoryPanel } from "./MemoryPanel";
 import { useSetup } from "../lib/demoProfile";
 import { send, useRoom } from "../lib/rehearsal";
 import { useCallback, useEffect, useState } from "react";
@@ -392,10 +393,12 @@ export function GuardianShell() {
             Onboarding
           </Link>
           </>}
+          <Link className="py-3 text-teal-900 font-bold" to="/guardian/memory">Care memory</Link>
         </nav>
 
         <main className="max-w-5xl mx-auto p-4 sm:p-6">
           <Routes>
+            <Route path="memory" element={<MemoryPanel/>}/>
             <Route
               index
               element={<GuardianOverview key={String(supabaseReady)} demo={!supabaseReady} snapshot={snapshot} onRefresh={() => void refreshLive()} />}

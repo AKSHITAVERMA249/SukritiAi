@@ -56,7 +56,30 @@ public class MainActivity extends Activity {
         getSharedPreferences("voice",0).edit().putBoolean("failed",false).apply();
         startForegroundService(new Intent(this,HandsFree.class));
     }
+    @Override protected void onActivityResult(int request,int result,Intent intent){
+        super.onActivityResult(request,result,intent);
+        if(request==41 && result==RESULT_OK){
+            PrivateMemory.unlock();
+            android.widget.Toast.makeText(this,"Private recall open for 5 minutes",android.widget.Toast.LENGTH_LONG).show();
+        }
+    }
     public final class Bridge {
+        @JavascriptInterface public boolean setMemory(String s){
+            PrivateMemory.close();
+            return PrivateMemory.write(MainActivity.this,"device",s);
+        }
+        @JavascriptInterface public String memory(){return PrivateMemory.read(MainActivity.this,"device");}
+        @JavascriptInterface public boolean memoryOpen(){return PrivateMemory.open(MainActivity.this);}
+        @JavascriptInterface public String pendingMemory(){return PrivateMemory.read(MainActivity.this,"pending");}
+        @JavascriptInterface public void setPendingMemory(String s){PrivateMemory.write(MainActivity.this,"pending",s);}
+        @JavascriptInterface public void unlockMemory(){
+            runOnUiThread(()->{
+                if(!visible)return;
+                Intent prompt=getSystemService(KeyguardManager.class).createConfirmDeviceCredentialIntent("Sukriti AI","Open private recall for five minutes");
+                if(prompt!=null)startActivityForResult(prompt,41);
+                else android.widget.Toast.makeText(MainActivity.this,"Set a secure screen lock first",android.widget.Toast.LENGTH_LONG).show();
+            });
+        }
         @JavascriptInterface public void voice(boolean enabled){
             runOnUiThread(()->{
                 if(!enabled){
@@ -222,6 +245,7 @@ public class MainActivity extends Activity {
         deliver();
     }
     @Override protected void onPause(){
+        PrivateMemory.close();
         visible=false;
         web.onPause();
         super.onPause();

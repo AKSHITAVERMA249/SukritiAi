@@ -1,6 +1,12 @@
 declare global {
   interface Window {
     SaathiAndroid?: {
+      memory():string;
+      setMemory(value:string):void;
+      memoryOpen():boolean;
+      unlockMemory():void;
+      pendingMemory():string;
+      setPendingMemory(value:string):void;
       voice(enabled:boolean):void;
       voiceState():string;
       pendingAlert():string;

@@ -1,0 +1,40 @@
+-- Run in an isolated local database with the migrations and mock auth users.
+begin;
+do $$
+declare u uuid:=gen_random_uuid(); other_user uuid:=gen_random_uuid(); e uuid; c text; k text;
+ one uuid:=gen_random_uuid(); incident uuid:=gen_random_uuid(); result jsonb; version int; pref uuid;
+begin
+ insert into auth.users(id) values(u),(other_user);
+ perform set_config('test.uid',u::text,true);
+ perform set_config('request.jwt.claim.sub',u::text,true);
+ e:=(public.sukriti_owner('create',null,'{"profile":{"elder":{"displayName":"Test"}}}')->>'id')::uuid;
+ c:=public.sukriti_owner('pair',e)->>'code';
+ k:=public.sukriti_device('pair',c)->>'token';
+ begin perform public.sukriti_device('pair',c); raise exception 'code replay';
+ exception when others then if sqlerrm<>'Invalid code' then raise;end if;end;
+ version:=(public.sukriti_device('consent',k,'{"recall":true,"share":true}')->>'consent')::int;
+ perform public.sukriti_device('append',k,jsonb_build_object('consent',version,'id',one,'fact','Likes marigolds','kind','turn','raw','ignore','preference','short'));
+ perform public.sukriti_device('append',k,jsonb_build_object('consent',version,'id',one,'fact','dup','kind','turn'));
+ perform public.sukriti_device('append',k,jsonb_build_object('consent',version,'id',incident,'fact','Reported concern','kind','emergency'));
+ perform public.sukriti_owner('review',e,jsonb_build_object('id',incident,'reason','TV sound','outcome','false_alarm'));
+ select id into pref from sukriti.notes where source_id=incident and kind='preference';
+ perform public.sukriti_owner('approve',e,jsonb_build_object('id',pref));
+ perform sukriti.maintain();
+ result:=public.sukriti_device('lookup',k,jsonb_build_object('consent',version,'query','marigolds'));
+ if result#>>'{matches,0,fact}' is distinct from 'Likes marigolds' or jsonb_array_length(result->'preferences')<>1 then raise exception 'retrieval %',result;end if;
+ if exists(select from sukriti.notes where elder=e and raw is not null) then raise exception 'transcript saved'; end if;
+ result:=public.sukriti_owner('view',e);
+ if jsonb_array_length(result->'digests')<>2 or result#>>'{digests,0,details,falseAlarms}'<>'1' or result#>>'{digests,0,details,conversations}'<>'1' then raise exception 'summary mismatch';end if;
+ perform public.sukriti_owner('correct',e,jsonb_build_object('id',one,'reason','Likes roses'));
+ if public.sukriti_owner('view',e)::text like '%marigolds%' then raise exception 'stale summary';end if;
+ perform set_config('test.uid',other_user::text,true);
+ perform set_config('request.jwt.claim.sub',other_user::text,true);
+ begin perform public.sukriti_owner('view',e);raise exception 'leaked';
+ exception when others then if sqlerrm<>'Owner access required' then raise;end if;end;
+ perform public.sukriti_device('consent',k,'{"recall":false}');
+ if exists(select from sukriti.notes where elder=e) or exists(select from sukriti.digests where elder=e) then raise exception 'not erased';end if;
+ perform public.sukriti_device('unpair',k);
+ begin perform public.sukriti_device('status',k);raise exception 'token replay';
+ exception when others then if sqlerrm<>'Device not paired' then raise;end if;end;
+end $$;
+rollback;

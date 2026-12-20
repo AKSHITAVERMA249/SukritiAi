@@ -1,3 +1,4 @@
+import {paired,recordCare} from "./memory";
 import { useSyncExternalStore } from "react";
 import {
   evaluateIdentityFrames, evaluateMedicineVerification, isIntakeTakenState,
@@ -12,9 +13,9 @@ const kinds = ["spoken_report","motion_seen","motion_unclear","face_same", "face
 type Kind = typeof kinds[number];
 export type Action = { id: string; kind: Kind; at: number; target?: string };
 const storageKey = "sukriti.rehearsal.2.";
-const roomKey = "sukriti.room";
+const roomKey = "sukriti.room" + (paired()?.id ?? "");
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
-const invite = new URLSearchParams(location.hash.slice(1)).get("room");
+const invite = paired() ? null : new URLSearchParams(location.hash.slice(1)).get("room");
 if (invite && uuid.test(invite)) {
   localStorage.setItem(roomKey, invite);
   history.replaceState(null, "", location.pathname + location.search);
@@ -220,12 +221,12 @@ window.addEventListener("storage", event => {
 });
 let channel: ReturnType<NonNullable<ReturnType<typeof getSupabaseClient>>["channel"]> | undefined;
 function broadcast() {
-  if (channel && journal.size) void channel.send({
+  if (!paired() && channel && journal.size) void channel.send({
     type:"broadcast", event:"actions", payload:{ actions:[...journal.values()] }
   });
 }
 export function connectRoom() {
-  if (channel || !localStorage.getItem("sukriti.share." + room)) return;
+  if (paired() || channel || !localStorage.getItem("sukriti.share." + room)) return;
   const client = getSupabaseClient();
   if (!client) return;
   channel = client.channel("rehearsal-" + room)
@@ -245,11 +246,16 @@ export function connectRoom() {
   });
 }
 if (invite === room) localStorage.setItem("sukriti.share." + room, "yes");
-export function send(kind: Kind, target?: string) {
+export function send(kind: Kind, target?: string, alreadyLogged=false) {
   if (kind === "signal" && !state.monitoring) return;
   const at = Math.max(Date.now(), ...Array.from(journal.values(), action => action.at + 1));
-  accept({ id:crypto.randomUUID(), kind, at, target });
+  const id=crypto.randomUUID();
+  const before=state.dose;
+  accept({ id, kind, at, target });
   update();
+  if(!alreadyLogged && (!["report","spoken_report"].includes(kind) || before!==state.dose)) {
+    try { recordCare(kind,id); } catch { /* A local storage failure must not block SOS. */ }
+  }
   broadcast();
 }
 export function useRoom() {

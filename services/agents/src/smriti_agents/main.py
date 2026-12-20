@@ -5,9 +5,9 @@ from __future__ import annotations
 import base64
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
 
 from smriti_agents.adapters.factory import (
     build_llm_adapter,
@@ -32,6 +32,7 @@ from smriti_agents.escalation import (
     Severity,
 )
 from smriti_agents.orchestrator import Orchestrator
+from smriti_agents.recall import DeviceMemory, event_id
 from smriti_agents.state import EventRecord, GraphState, Locale, TriggerType
 
 
@@ -98,7 +99,8 @@ def create_app(
 ) -> FastAPI:
     cfg = settings or Settings()
     clk = clock or SystemClock()
-    orchestrator = Orchestrator(llm=llm or build_llm_adapter(cfg), clock=clk)
+    language_model = llm or build_llm_adapter(cfg)
+    orchestrator = Orchestrator(llm=language_model, clock=clk)
     voice = stt_tts or build_stt_tts_adapter(cfg)
     escalation = EscalationExecutor(
         push=push or build_push_adapter(cfg),
@@ -132,8 +134,26 @@ def create_app(
         }
 
     @app.post("/orchestrate", response_model=GraphState)
-    async def orchestrate(req: OrchestrateRequest) -> GraphState:
-        return await orchestrator.run(
+    async def orchestrate(
+        req: OrchestrateRequest, request: Request, tasks: BackgroundTasks
+    ) -> GraphState:
+        token = request.headers.get("x-memory-token", "")
+        version = request.headers.get("x-memory-consent", "")
+        memory = None
+        if (
+            req.trigger == "elder_utterance"
+            and len(token) == 64
+            and version.isdecimal()
+            and len(version) < 10
+            and int(version) > 0
+        ):
+            memory = DeviceMemory(
+                token=SecretStr(token),
+                consent=int(version),
+                recall=request.headers.get("x-memory-recall") == "yes",
+            )
+        state = await orchestrator.run(
+            memory=memory,
             elder_id=req.elder_id,
             trigger=req.trigger,
             text=req.text,
@@ -142,6 +162,17 @@ def create_app(
             routine_now=req.routine_now,
             trace_id=req.trace_id,
         )
+        if memory and req.text.strip():
+            severity = str(state.safety_verdict.severity) if state.safety_verdict else ""
+            tasks.add_task(
+                memory.remember,
+                language_model,
+                req.text,
+                state.reply_text or "",
+                severity,
+                event_id(request.headers.get("x-memory-event")),
+            )
+        return state
 
     @app.post("/alerts", response_model=AlertRecord)
     async def create_alert(req: CreateAlertRequest) -> AlertRecord:

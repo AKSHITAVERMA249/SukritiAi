@@ -54,12 +54,13 @@ const LABELS = {
   }
 } as const;
 
-export function OnboardingWizard({ persist = true }: { persist?: boolean }) {
+export function OnboardingWizard({ persist = true, initial, onPrivateSave }: { persist?: boolean; initial?: OnboardingDraft | undefined; onPrivateSave?:(draft:OnboardingDraft)=>void }) {
   const { elderId } = useAuth();
   const [lang, setLang] = useState<"en" | "hi">("en");
   const t = LABELS[lang];
 
   const [draft, setDraft] = useState<OnboardingDraft>(() => {
+    if(initial)return {...initial,currentStep:1};
     if (persist && typeof window !== "undefined") {
       try {
         const raw = window.localStorage.getItem(DRAFT_KEY);
@@ -101,6 +102,13 @@ export function OnboardingWizard({ persist = true }: { persist?: boolean }) {
     try {
       const clock = new SystemClock();
       const bundle = buildOnboardingCompletionBundle(elderId, draft, clock.nowIsoUtc());
+      if (onPrivateSave) {
+        const completed={...draft,profileVersion:bundle.profileVersion,completedAt:bundle.event.ts};
+        setDraft(completed);
+        setCompletionMessage("Profile ready to save to private care memory.");
+        onPrivateSave(completed);
+        return;
+      }
       if (persist) saveSetup(draft);
       setDraft((prev) => ({
         ...prev,
@@ -178,7 +186,7 @@ export function OnboardingWizard({ persist = true }: { persist?: boolean }) {
       )}
       {completionMessage && (
         <p className="rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 p-3 text-sm">
-          {completionMessage}
+          {completionMessage} <a className="underline" href="/guardian/memory">Save to private care memory</a>
         </p>
       )}
 

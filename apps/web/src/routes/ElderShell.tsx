@@ -1,3 +1,5 @@
+import {MemoryConsent} from "./MemoryConsent";
+import {memoryHeaders} from "../lib/memory";
 import { guide } from "../lib/intake";
 import { recordSpeech } from "../lib/voiceInput";
 import { android, syncDaily } from "../lib/android";
@@ -381,7 +383,7 @@ export function ElderShell() {
       const report = android.takeReport();
       if (report && currentDose() === report) send("spoken_report",report);
       const alert = android.pendingAlert();
-      if (alert) send(alert === "S4" ? "symptom" : "urgent");
+      if (alert) send(alert === "S4" ? "symptom" : "urgent",undefined,true);
     };
     refresh();
     const timer = window.setInterval(refresh,750);
@@ -615,8 +617,8 @@ export function ElderShell() {
       try {
         const res = await fetch(`${agentsUrl.replace(/\/+$/, "")}/orchestrate`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
-          signal: AbortSignal.timeout(18000),
+          headers: { "Content-Type": "application/json", ...memoryHeaders() },
+          signal: AbortSignal.timeout(23000),
           body: JSON.stringify({
             elder_id: "20000000-0000-0000-0000-000000000001",
             trigger: "elder_utterance",
@@ -633,10 +635,10 @@ export function ElderShell() {
           };
           replyText = data.reply_text ?? "";
           if (data.interrupted_by_safety && data.safety_verdict?.severity === "S4") {
-            send("symptom");
+            send("symptom",undefined,true);
             setSosSent(true);
           } else if (data.interrupted_by_safety && data.safety_verdict?.severity === "S3") {
-            send("urgent");
+            send("urgent",undefined,true);
           }
         }
       } catch {
@@ -832,6 +834,7 @@ export function ElderShell() {
               {online ? "Demo" : "Offline"}
             </span>
           </div>
+          <MemoryConsent/>
           {android && <section className="mt-3 rounded-2xl border-2 border-teal-700 p-4 bg-teal-50 space-y-2">
             <p className="text-xl font-bold text-teal-950" role="status">
               {handsFree ? voice : voice === "error" ? "माइक और नोटिफिकेशन की अनुमति जाँचें।" : "“सुकृति बेटा” कहकर बात करें"}

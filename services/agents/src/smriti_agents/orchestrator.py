@@ -15,6 +15,7 @@ from smriti_agents.adapters.interfaces import LLMAdapter, LLMRequest
 from smriti_agents.adapters.live import AdapterError
 from smriti_agents.clock import Clock, SystemClock
 from smriti_agents.health import run_health_agent
+from smriti_agents.recall import DeviceMemory
 from smriti_agents.saathi import check_saathi_guardrail
 from smriti_agents.safety import classify_safety_rules, merge_safety_verdicts
 from smriti_agents.state import (
@@ -166,6 +167,7 @@ class Orchestrator:
         active_reminder: dict[str, object] | None = None,
         routine_now: dict[str, object] | None = None,
         trace_id: str | None = None,
+        memory: DeviceMemory | None = None,
     ) -> GraphState:
         state = GraphState(
             elder_id=elder_id,
@@ -285,7 +287,15 @@ class Orchestrator:
             message = state.text
             if isinstance(recent, list) and recent:
                 turns = [line[:400] for line in recent[-10:] if isinstance(line, str)]
-                message = json.dumps({"recent_dialogue": turns, "current": state.text}, ensure_ascii=False)
+                message = json.dumps(
+                    {"recent_dialogue": turns, "current": state.text}, ensure_ascii=False
+                )
+            if memory:
+                context = await memory.context(state.text)
+                if context:
+                    message = json.dumps(
+                        {"conversation": message, "private_context": context}, ensure_ascii=False
+                    )
             # Saathi companion (safe fallback for unknown or injection-guarded inputs)
             try:
                 resp = await asyncio.wait_for(
