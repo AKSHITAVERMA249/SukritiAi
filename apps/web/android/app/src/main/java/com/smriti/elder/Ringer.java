@@ -25,7 +25,7 @@ public class Ringer extends Service {
         Notification note = new Notification.Builder(this,"medicine")
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle("अम्मा, दवाई का समय हो गया है")
-            .setContentText("OK दबाकर कैमरा खोलें • फ़ोन अनलॉक करें")
+            .setContentText("बोलें: “हाँ, मैं दवाई ले रही हूँ” या OK दबाएँ")
             .setContentIntent(tap).setCategory(Notification.CATEGORY_ALARM)
             .addAction(new Notification.Action.Builder(null,"ठीक है / OK",tap).build())
             .setOngoing(true).build();

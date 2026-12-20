@@ -47,45 +47,35 @@ export async function scanFace(video: HTMLVideoElement, enroll: boolean, status:
   await Promise.all(nets.map(net => net.isLoaded ? undefined : net.loadFromUri("/checks/runtime")));
   const options = new api.TinyFaceDetectorOptions({inputSize:320,scoreThreshold:0.65});
   const frames: number[][] = [];
-  const direction = Math.random() < 0.5 ? 1 : -1;
-  const deadline = Date.now()+45000;
-  let turned = false;
-  let baseline = 0;
+  const deadline = Date.now() + 30000;
+  status("सीधे कैमरे की ओर देखें • बस एक पल स्थिर रहें");
   while (Date.now() < deadline) {
     signal.throwIfAborted();
-    const faces = await api.detectAllFaces(video,options).withFaceLandmarks(true).withFaceDescriptors();
+    const faces = await api.detectAllFaces(video, options).withFaceLandmarks(true).withFaceDescriptors();
     signal.throwIfAborted();
     const face = faces[0];
-    if (faces.length !== 1 || !face || face.detection.box.width < video.videoWidth * 0.18) {
+    if (faces.length !== 1 || !face || face.detection.box.width < video.videoWidth * 0.16) {
       status("एक चेहरा पास से दिखाएँ • One face in good light");
       continue;
     }
     const left = face.landmarks.getLeftEye()[0]!.x;
     const right = face.landmarks.getRightEye()[3]!.x;
-    const pose = (face.landmarks.getNose()[3]!.x-left)/(right-left);
-    if (!frames.length) {
-      status("सीधे देखें • Look straight");
-      if (Math.abs(pose-0.5)>0.12) continue;
-      baseline = pose;
-    }
-    if (frames.length === 2 && !turned) {
-      status(direction === 1 ? "← थोड़ा बाएँ मुड़ें • Turn left" : "थोड़ा दाएँ मुड़ें → • Turn right");
-      if ((pose-baseline)*direction < 0.12) continue;
-      turned = true;
-    }
-    if (turned && Math.abs(pose-baseline)>0.09) {
-      status("फिर सीधे देखें • Face forward again");
+    const eyeSpan = right - left;
+    const pose = eyeSpan > 0 ? (face.landmarks.getNose()[3]!.x - left) / eyeSpan : 0.5;
+    if (Math.abs(pose - 0.5) > 0.22) {
+      status("सीधे कैमरे की ओर देखें • Look straight");
       continue;
     }
+    status(`चेहरा स्कैन हो रहा है (${frames.length + 1}/5)…`);
     frames.push(Array.from(face.descriptor));
     if (frames.length === 5) {
       const reference = enroll ? computeCentroid(frames) : await loadFace();
       signal.throwIfAborted();
-      if (!agrees(frames,reference)) return enroll ? "retry" : "face_different";
-      if (enroll) await saveFace(reference,signal);
+      if (!agrees(frames, reference)) return enroll ? "retry" : "face_different";
+      if (enroll) await saveFace(reference, signal);
       return enroll ? "enrolled" : "face_same";
     }
-    await new Promise(resolve => setTimeout(resolve,220));
+    await new Promise(resolve => setTimeout(resolve, 150));
   }
   return "retry";
 }

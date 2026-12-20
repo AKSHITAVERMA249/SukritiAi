@@ -17,6 +17,7 @@ import { useAuth } from "../auth/AuthContext";
 
 interface BrowserSpeechRecognition {
   lang: string;
+  continuous?: boolean;
   interimResults: boolean;
   maxAlternatives: number;
   start: () => void;
@@ -722,6 +723,52 @@ export function ElderShell() {
     setCamera(setup?.camera !== false);
     setReminderState((prev) => transitionReminderState(prev, { type: "ACKNOWLEDGE" }).nextState);
   };
+  const ackFromVoiceRef = useRef<() => void>(() => {});
+  ackFromVoiceRef.current = () => {
+    handleAckReminder();
+    navigate("/elder/reminder");
+  };
+
+  useEffect(() => {
+    if (!alarmRinging) return;
+    const Ctor = getSpeechRecognitionCtor();
+    if (!Ctor) return;
+    let active = true;
+    const ackRe =
+      /हाँ|हां|ले\s*रही|ले\s*रहा|ले\s*लूंग|ठीक\s*है|ओके|\b(haan|han|yes|ok|okay|le\s*rahi|le\s*raha|dawai\s*le)\b/i;
+    let rec: BrowserSpeechRecognition | null = null;
+    try {
+      rec = new Ctor();
+      rec.lang = "hi-IN";
+      rec.continuous = true;
+      rec.interimResults = true;
+      rec.maxAlternatives = 2;
+      rec.onresult = (event) => {
+        if (!active) return;
+        for (let i = 0; i < event.results.length; i++) {
+          const phrase = event.results[i]?.[0]?.transcript?.trim() ?? "";
+          if (ackRe.test(phrase)) {
+            active = false;
+            try { rec?.stop(); } catch { /* ignore */ }
+            ackFromVoiceRef.current();
+            return;
+          }
+        }
+      };
+      rec.onerror = () => { /* OK button remains available as fallback */ };
+      rec.onend = () => {
+        if (!active) return;
+        try { rec?.start(); } catch { /* ignore */ }
+      };
+      rec.start();
+    } catch {
+      // OK button remains available if speech recognition is unavailable
+    }
+    return () => {
+      active = false;
+      try { rec?.stop(); } catch { /* ignore */ }
+    };
+  }, [alarmRinging]);
 
   useEffect(() => {
     if (!android) return;
@@ -1099,7 +1146,9 @@ export function ElderShell() {
             </p>
             <h2 className="text-4xl font-extrabold text-stone-950">{activeAlarmLabel}</h2>
             <p className="text-2xl text-stone-800">
-              {setup?.camera === false ? "कैमरा बंद है।" : "OK दबाने पर कैमरा खुलेगा। वीडियो सेव नहीं होगा।"}
+              {setup?.camera === false
+                ? "बोलिए: “हाँ, मैं दवाई ले रही हूँ”"
+                : "बोलिए: “हाँ, मैं दवाई ले रही हूँ” — फिर कैमरा खुलेगा। वीडियो सेव नहीं होगा।"}
             </p>
             <button
               type="button"

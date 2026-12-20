@@ -123,14 +123,8 @@ export function CameraPreview({ onClose, label, doseId }: CameraProps) {
     try {
       if (front) {
         if (!allowFace) return;
-        let previous = "";
         const decision = await scanFace(video.current,!enrolled, instruction => {
           setResult(instruction);
-          if (instruction === previous) return;
-          previous = instruction;
-          if (instruction.includes("Turn left")) guide("left");
-          if (instruction.includes("Turn right")) guide("right");
-          if (instruction.includes("forward again")) guide("center");
         },signal);
         if (signal.aborted) return;
         if (decision === "enrolled") {
