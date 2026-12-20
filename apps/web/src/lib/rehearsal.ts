@@ -199,7 +199,9 @@ function update() {
 function accept(value: Action) {
   if (!value || !uuid.test(value.id) || journal.has(value.id) || !kinds.includes(value.kind)
       || !Number.isSafeInteger(value.at) || Math.abs(Date.now() - value.at) > 172800000
-      || (value.target && !uuid.test(value.target))) return;
+      || (value.target && (value.kind === "due"
+        ? typeof value.target !== "string" || value.target.length > 200
+        : !uuid.test(value.target)))) return;
   const {id, kind, at, target} = value;
   const action = {id, kind, at, target};
   journal.set(id, action);
