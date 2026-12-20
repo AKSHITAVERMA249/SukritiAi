@@ -1,3 +1,4 @@
+import { recordSpeech } from "../lib/voiceInput";
 import { android, syncDaily } from "../lib/android";
 import { useSetup } from "../lib/demoProfile";
 import { currentDose, send, startRehearsal, useRoom } from "../lib/rehearsal";
@@ -59,6 +60,7 @@ async function playSarvamTts(text: string): Promise<boolean> {
     const res = await fetch(`${getAgentsBaseUrl()}/tts`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(15000),
       body: JSON.stringify({ text, locale: "hi" })
     });
     if (!res.ok) return false;
@@ -314,7 +316,7 @@ function ElderConversationScreen({
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
             placeholder="Yahan likhein (e.g. seene mein dard)"
-            className="flex-1 min-h-[52px] rounded-xl border border-stone-300 px-3 text-lg"
+            className="min-w-0 flex-1 min-h-[52px] rounded-xl border border-stone-300 px-3 text-lg"
           />
           <button
             type="submit"
@@ -364,8 +366,9 @@ export function ElderShell() {
   const [lastReply, setLastReply] = useState("Namaste! Main Saathi hoon. Boliye, kya madad karoon?");
   const [transcript, setTranscript] = useState<Array<{ role: "elder" | "saathi"; text: string }>>([]);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const audioChunksRef = useRef<Blob[]>([]);
+  const micSession = useRef<AbortController | null>(null);
+  const stopRecording = useRef<(() => void) | null>(null);
+  const [micBusy, setMicBusy] = useState(false);
 
   // SOS 2-second hold-to-cancel countdown (SPEC R-7.6)
   const [sosPending, setSosPending] = useState(false);
@@ -505,11 +508,7 @@ export function ElderShell() {
   useEffect(() => {
     return () => {
       recognitionRef.current?.stop();
-      const recording = mediaRecorderRef.current;
-      if (recording) {
-        recording.onstop = null;
-        recording.stream.getTracks().forEach(track => track.stop());
-      }
+      micSession.current?.abort();
       if (sosTimer.current) window.clearTimeout(sosTimer.current);
       if (alarmTickRef.current) window.clearInterval(alarmTickRef.current);
       if (alarmRepeatRef.current) window.clearInterval(alarmRepeatRef.current);
@@ -568,6 +567,7 @@ export function ElderShell() {
   },[navigate,setup?.camera]);
 
   const handleUtterance = async (text: string) => {
+    setTranscript(prev => [...prev, {role:"elder", text}]);
     let replyText = "";
     const agentsUrl = getAgentsBaseUrl();
     const emergency = /seene? mein dard|chest pain|सीने में दर्द|सांस नहीं आ|saans nahi aa/i.test(text)
@@ -618,97 +618,97 @@ export function ElderShell() {
       });
       replyText = reply.text;
     }
-    const playedSarvam = await playSarvamTts(replyText);
-    if (!playedSarvam) {
-      speakReply(replyText);
-    }
     setLastReply(replyText);
-    setTranscript((prev) => [
-      ...prev,
-      { role: "elder", text },
-      { role: "saathi", text: replyText }
-    ]);
+    setTranscript(prev => [...prev, {role:"saathi", text:replyText}]);
+    void playSarvamTts(replyText).then(played => { if (!played) speakReply(replyText); });
     navigate("/elder/chat");
   };
 
   const handleMicPress = async () => {
-    // Stop active MediaRecorder -> send recorded audio to backend /stt
-    if (listening && mediaRecorderRef.current) {
-      mediaRecorderRef.current.stop();
-      setListening(false);
+    if (stopRecording.current) {
+      stopRecording.current();
       return;
     }
     if (listening && recognitionRef.current) {
       recognitionRef.current.stop();
-      setListening(false);
+      return;
+    }
+    if (micSession.current) return;
+    navigate("/elder/chat");
+    if (navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== "undefined") {
+      const session = new AbortController();
+      micSession.current = session;
+      const {signal} = session;
+      setMicBusy(true);
+      setSttNotice("माइक शुरू हो रहा है…");
+      let stream: MediaStream | undefined;
+      const cancelHidden = () => {
+        if (document.hidden && stopRecording.current) {
+          session.abort();
+          setSttNotice("रिकॉर्डिंग बंद हो गई। फिर से बोलिए।");
+        }
+      };
+      document.addEventListener("visibilitychange", cancelHidden);
+      let uploading = false;
+      let timeout: number | undefined;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({audio:true});
+        if (signal.aborted || document.hidden) {
+          setSttNotice("फिर से बोलिए।");
+          return;
+        }
+        const recording = recordSpeech(stream,signal);
+        stream = undefined; // recordSpeech releases its own tracks.
+        stopRecording.current = recording.stop;
+        setListening(true);
+        setMicBusy(false);
+        setSttNotice("बोलिए। थोड़ा रुकें या भेजें दबाएँ।");
+        const blob = await recording.audio;
+        if (signal.aborted) return;
+        stopRecording.current = null;
+        setListening(false);
+        setMicBusy(true);
+        if (!blob.size) {
+          setSttNotice("आवाज़ नहीं मिली। फिर से बोलिए।");
+          return;
+        }
+        uploading = true;
+        setSttNotice("आपकी बात लिख रहे हैं…");
+        timeout = window.setTimeout(() => session.abort(),25000);
+        const res = await fetch(getAgentsBaseUrl() + "/stt", {
+          method:"POST", headers:{"Content-Type":"application/json"}, signal,
+          body:JSON.stringify({audio_base64:await blobToBase64(blob),mime_type:blob.type,locale:"hi"})
+        });
+        if (!res.ok) throw Error("STT unavailable");
+        const result = await res.json();
+        if (result.provider === "mock") throw Error("STT unavailable");
+        const text = result.transcript?.trim();
+        if (!text) {
+          setSttNotice("आवाज़ साफ़ नहीं आई। फिर से बोलिए।");
+          return;
+        }
+        clearTimeout(timeout);
+        setSttNotice("आपने कहा • " + text);
+        await handleUtterance(text);
+      } catch (error) {
+        setSttNotice(uploading
+          ? "आवाज़ की सेवा नहीं मिली। इंटरनेट जाँचें या अपना सवाल लिखें।"
+          : error instanceof Error && error.name === "NotAllowedError"
+            ? "माइक की अनुमति दें। Settings → Permissions → Microphone → Allow"
+            : "माइक शुरू नहीं हुआ। दूसरी कॉल बंद करें या अपना सवाल लिखें।");
+      } finally {
+        clearTimeout(timeout);
+        document.removeEventListener("visibilitychange", cancelHidden);
+        stream?.getTracks().forEach(t => t.stop());
+        micSession.current = null;
+        stopRecording.current = null;
+        setListening(false);
+        setMicBusy(false);
+      }
       return;
     }
 
-    // Primary path: MediaRecorder -> FastAPI /stt -> /orchestrate -> /tts (Sarvam)
-    if (
-      typeof navigator !== "undefined" &&
-      navigator.mediaDevices &&
-      typeof navigator.mediaDevices.getUserMedia === "function" &&
-      !getSpeechRecognitionCtor() && typeof MediaRecorder !== "undefined"
-    ) {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        const recorder = new MediaRecorder(stream);
-        audioChunksRef.current = [];
-        mediaRecorderRef.current = recorder;
-        setSttNotice("Record ho raha hai... bolkar dobara 'Sun raha...' dabayein.");
-        setListening(true);
-        navigate("/elder/chat");
-
-        recorder.ondataavailable = (ev) => {
-          if (ev.data.size > 0) audioChunksRef.current.push(ev.data);
-        };
-        recorder.onstop = () => {
-          stream.getTracks().forEach((t) => t.stop());
-          void (async () => {
-            try {
-              const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || "audio/webm" });
-              const audioBase64 = await blobToBase64(blob);
-              setSttNotice("आपकी बात सुन रहे हैं…");
-              const res = await fetch(`${getAgentsBaseUrl()}/stt`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  audio_base64: audioBase64,
-                  mime_type: blob.type || "audio/webm",
-                  locale: "hi"
-                })
-              });
-              if (!res.ok) {
-                throw new Error(`HTTP ${res.status}`);
-              }
-              const data = (await res.json()) as { transcript?: string; provider?: string };
-              if (data.provider === "mock") {
-                setSttNotice("आवाज़ की सेवा उपलब्ध नहीं है। कृपया अपना सवाल लिखें।");
-                return;
-              }
-              const text = data.transcript?.trim() ?? "";
-              if (!text) {
-                setSttNotice("Awaaz clear nahi aayi. Dobara try karein ya neeche likhein.");
-                return;
-              }
-              setSttNotice(null);
-              await handleUtterance(text);
-            } catch {
-              setSttNotice("Backend /stt reachable nahi hai. Neeche likh kar bhej sakte hain.");
-            }
-          })();
-        };
-        recorder.start();
-        return;
-      } catch {
-        setSttNotice("Mic permission denied. Neeche likh kar bhej sakte hain.");
-        setListening(false);
-        return;
-      }
-    }
-
-    // Prefer browser recognition when available to avoid depending on hosted transcription.
+    // Older browsers may only expose built-in speech recognition.
     const Ctor = getSpeechRecognitionCtor();
     if (!Ctor) {
       setSttNotice("माइक उपलब्ध नहीं है। अपना सवाल लिखें।");
@@ -910,12 +910,13 @@ export function ElderShell() {
         >
           <button
             type="button"
+            disabled={micBusy}
             onClick={handleMicPress}
             className={`h-[72px] min-w-[150px] px-6 rounded-full text-white text-xl font-bold shadow-md focus:outline-none focus:ring-4 focus:ring-teal-300 ${
-              listening ? "bg-amber-600" : "bg-teal-700 hover:bg-teal-800"
+              listening ? "bg-amber-800" : "bg-teal-700 hover:bg-teal-800"
             }`}
           >
-            {listening ? "Sun raha..." : "बोलिए / Boliye"}
+            {listening ? "भेजें / Send" : micBusy ? "रुकिए…" : "बोलिए / Boliye"}
           </button>
           <button
             type="button"

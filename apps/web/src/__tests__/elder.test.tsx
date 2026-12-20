@@ -102,3 +102,46 @@ describe("M8: Elder app (/elder)", () => {
     }
   });
 });
+
+it("uses the recorder even with browser recognition and shows speech before the reply", async () => {
+  const devices = Object.getOwnPropertyDescriptor(navigator,"mediaDevices");
+  const stop = vi.fn();
+  const browserSpeech = vi.fn();
+  const request = vi.fn().mockResolvedValueOnce({
+    ok:true, json:async () => ({provider:"sarvam",transcript:"नमस्ते साथी"})
+  }).mockReturnValue(new Promise(() => {}));
+  Object.defineProperty(navigator,"mediaDevices",{configurable:true,value:{
+    getUserMedia:async () => ({getTracks:() => [{stop}]})
+  }});
+  vi.stubGlobal("webkitSpeechRecognition",browserSpeech);
+  vi.stubGlobal("fetch",request);
+  vi.stubGlobal("MediaRecorder",class {
+    state = "inactive";
+    mimeType = "audio/webm";
+    ondataavailable?: (event:{data:Blob})=>void;
+    onstop?: ()=>void;
+    start() { this.state="recording"; }
+    stop() {
+      this.state="inactive";
+      this.ondataavailable?.({data:new Blob(["voice"])});
+      this.onstop?.();
+    }
+  });
+  try {
+    renderElder("/elder");
+    fireEvent.click(screen.getByRole("button",{name:/boliye/i}));
+    fireEvent.click(await screen.findByRole("button",{name:/भेजें \/ Send/}));
+    expect(await screen.findByText(/आपने कहा • नमस्ते साथी/)).toBeInTheDocument();
+    expect(stop).toHaveBeenCalledOnce();
+    expect(browserSpeech).not.toHaveBeenCalled();
+    expect(request.mock.calls[0]?.[0]).toMatch(/\/stt$/);
+    expect(JSON.parse(request.mock.calls[0]?.[1].body)).toEqual({
+      audio_base64:btoa("voice"),mime_type:"audio/webm",locale:"hi"
+    });
+    expect(request.mock.calls[1]?.[0]).toMatch(/\/orchestrate$/);
+  } finally {
+    vi.unstubAllGlobals();
+    if (devices) Object.defineProperty(navigator,"mediaDevices",devices);
+    else Reflect.deleteProperty(navigator,"mediaDevices");
+  }
+});
