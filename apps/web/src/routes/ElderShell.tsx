@@ -259,6 +259,36 @@ function ElderReminderScreen({
     onOpen();
   }, [onOpen]);
 
+  const cameraEnabled = setup?.camera !== false;
+  const allowFace = setup?.face === true;
+  const faceFailed = data.identity === "Face did not match";
+  const labelMismatch = data.dose === "mismatch" || data.verification === "mismatch";
+  const labelUnclear = data.verification === "Label unclear";
+  const motionSeen = data.verification.includes("Hand-to-mouth");
+  const motionUnclear = data.verification.includes("Motion unclear");
+  const facePassed = !allowFace || data.identity === "Face matched on device";
+  const labelPassed = data.verification.includes("Package label matched");
+  const verificationDone =
+    !camera && (
+      faceFailed ||
+      labelMismatch ||
+      labelUnclear ||
+      motionSeen ||
+      motionUnclear ||
+      (!allowFace && labelPassed)
+    );
+  const cameraVerifiedYes =
+    verificationDone &&
+    !faceFailed &&
+    !labelMismatch &&
+    !labelUnclear &&
+    !motionUnclear &&
+    facePassed &&
+    (motionSeen || (!allowFace && labelPassed));
+  const cameraVerifiedNo =
+    verificationDone && (faceFailed || labelMismatch || labelUnclear || motionUnclear);
+  const alreadyRecorded = ["self_reported","guardian_confirmed"].includes(data.dose);
+
   return (
     <main className="my-6 space-y-5">
       <section
@@ -267,25 +297,46 @@ function ElderReminderScreen({
       >
         <p className="text-lg font-semibold text-amber-900">दवाई {step} / {total}</p>
         <h2 className="text-3xl font-bold break-words">{label}</h2>
-        {["self_reported","guardian_confirmed"].includes(data.dose) ? <p>दवाई दर्ज हो गई है।</p>
-          : data.dose === "mismatch" ? <p>परिवार से संपर्क करें।</p>
-          : !camera && data.verification.includes("Hand-to-mouth") ? <p>कैमरा बंद है। पुष्टि बाकी है।</p>
-          : camera ? <CameraPreview key={data.due} doseId={data.due} label={label} onClose={closeCamera} /> : (
+        {alreadyRecorded ? <p className="text-xl font-bold text-teal-900">दवाई दर्ज हो गई है।</p>
+          : camera ? <CameraPreview key={data.due} doseId={data.due} label={label} onClose={closeCamera} />
+          : cameraVerifiedYes ? (
+            <div role="status" className="rounded-2xl bg-emerald-50 border-2 border-emerald-700 p-5 space-y-2">
+              <p className="text-2xl font-extrabold text-emerald-900">हाँ (Yes) • कैमरा वेरिफिकेशन पूरा हुआ</p>
+              <p className="text-lg text-emerald-950">
+                {!allowFace
+                  ? "दवाई का लेबल कैमरे से जाँचा गया। (यह केवल सहायक जाँच है।)"
+                  : "चेहरा, दवाई का लेबल और लेने की प्रक्रिया कैमरे से जाँची गई। (यह केवल सहायक जाँच है।)"}
+              </p>
+            </div>
+          )
+          : cameraVerifiedNo ? (
+            <div role="alert" className="rounded-2xl bg-red-50 border-2 border-red-700 p-5 space-y-2">
+              <p className="text-2xl font-extrabold text-red-900">नहीं (No) • वेरिफिकेशन सफल नहीं हुआ</p>
+              {faceFailed && <p className="text-lg text-red-950">चेहरा नहीं मिला। परिवार से जाँच करवाएँ।</p>}
+              {labelMismatch && <p className="text-lg text-red-950">दवाई या मात्रा अलग है। परिवार से संपर्क करें।</p>}
+              {labelUnclear && <p className="text-lg text-red-950">दवाई का लेबल साफ़ नहीं पढ़ा जा सका। दोबारा कैमरा खोलें।</p>}
+              {motionUnclear && <p className="text-lg text-red-950">कैमरे से पुष्टि नहीं हुई। दोबारा दवा न लें।</p>}
+              {(labelUnclear || motionUnclear) && !faceFailed && !labelMismatch && (
+                <button type="button" onClick={onAcknowledge}
+                  className="mt-2 w-full min-h-[56px] rounded-xl bg-teal-800 text-white text-xl font-bold">
+                  दोबारा कैमरा जाँचें
+                </button>
+              )}
+            </div>
+          )
+          : (
           <>
-            <p className="text-lg">{setup?.camera === false ? "कैमरा बंद है।" : "OK दबाने पर कैमरा खुलेगा। वीडियो सेव नहीं होगा।"}</p>
+            <p className="text-lg">{!cameraEnabled ? "कैमरा बंद है।" : "OK दबाने पर कैमरा खुलेगा। पूरी जाँच के बाद हाँ या नहीं अपने आप दिखेगा। वीडियो सेव नहीं होगा।"}</p>
             <button type="button" onClick={onAcknowledge}
               className="w-full min-h-[68px] rounded-2xl bg-teal-800 text-white text-2xl font-bold">
               ठीक है / OK
             </button>
           </>
         )}
-        {data.verification.includes("Hand-to-mouth") && <p role="status">हाथ मुँह तक जाते देखा। दवाई ली है तो ही पुष्टि करें।</p>}
-        {data.verification.includes("Motion unclear") && <p>कैमरे से पुष्टि नहीं हुई। दोबारा दवा न लें।</p>}
-        {data.identity === "Face did not match" && <p role="alert">चेहरा नहीं मिला। परिवार से जाँच करवाएँ।</p>}
-        {reminderState === "acknowledged" && data.identity !== "Face did not match" &&
-          <p role="status" className="rounded-xl bg-teal-50 p-4 font-semibold">
-            कैमरा हाथ की हरकत देखेगा। फिर सुकृति पूछेगी: “दवाई ले ली?” बोलकर जवाब दें।
-          </p>}
+        {!camera && !alreadyRecorded && reminderState === "acknowledged" && (cameraVerifiedYes || !cameraEnabled) && (
+          <button className="w-full min-h-14 text-xl font-bold text-teal-900 rounded-xl border-2 border-teal-800"
+            onClick={() => { closeCamera(); send("report", data.due); }}>मैंने दवाई ले ली है</button>
+        )}
       </section>
       <Link to="/elder" className="block text-center text-lg text-teal-900 underline min-h-[48px]">
         Home par wapas jayein

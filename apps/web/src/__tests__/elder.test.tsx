@@ -33,6 +33,8 @@ describe("M8: Elder app (/elder)", () => {
     fireEvent.click(screen.getByRole("button", { name: /ठीक है \/ OK/i }));
     expect(document.querySelector("video")).toBeInTheDocument();
     expect(screen.getByText(/दवाई की पुष्टि बाकी है/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /मैंने दवाई ले ली है/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /चेहरा जाँचें|पैकेट पढ़ें|दवाई दिखाएँ/i })).not.toBeInTheDocument();
   });
 
   it("requests video only after OK and stops it when the page is hidden", async () => {

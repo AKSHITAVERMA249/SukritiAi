@@ -85,8 +85,8 @@ export function CameraPreview({ onClose, label, doseId }: CameraProps) {
     if (phase === "observe" && front && video.current) {
       const controller = new AbortController();
       task.current = controller;
-      setMessage("चेहरा और हाथ दिखाएँ। दवाई लेते समय कैमरा हरकत देखेगा।");
-      setResult("कैमरा हरकत देख रहा है। इसके बाद बोलकर जवाब दें।");
+      setMessage("कैमरा पूरी जाँच कर रहा है • चेहरा और हाथ सामने रखें।");
+      setResult("जाँच के बाद हाँ या नहीं अपने आप दिखेगा…");
       const finish = (seen:boolean) => {
         if (controller.signal.aborted) return;
         send(seen ? "motion_seen" : "motion_unclear",doseId);
@@ -152,9 +152,14 @@ export function CameraPreview({ onClose, label, doseId }: CameraProps) {
         if (signal.aborted) return;
         send(check.result,doseId);
         if (check.result === "package_match") {
-          setPhase("observe");
-          setReady(false);
-          setFront(true);
+          if (allowFace) {
+            setPhase("observe");
+            setReady(false);
+            setFront(true);
+          } else onClose();
+        } else if (check.result === "package_conflict") {
+          guide("wrong");
+          onClose();
         } else if (check.result === "package_unclear") guide("unclear");
         setReadout(check.text);
         setResult({
@@ -178,15 +183,22 @@ export function CameraPreview({ onClose, label, doseId }: CameraProps) {
         className={`w-full max-h-[33vh] rounded-xl bg-stone-900 ${front ? "-scale-x-100" : ""}`} />
       <p aria-live="polite" className="font-bold text-teal-950">{result}</p>
       {readout && <p className="break-words bg-stone-100 p-2">{readout}</p>}
-      {phase === "scan" && <>
-      {(!front || !enrolled) && <p className="text-base text-stone-700">{front
-        ? allowFace ? "पहचान की सहमति सेटअप में दी गई है। चेहरा अपने आप जाँचा जा रहा है।" : "पहचान सेटअप में चालू नहीं है। परिवार से मदद लें।"
-        : "दवाई का नाम और मात्रा कैमरे में साफ़ दिखाएँ।"}</p>}
-      <button className="w-full min-h-14 rounded-xl border-2 border-teal-800" hidden={!allowFace} disabled={busy}
-        onClick={() => {setFront(!front);setResult("");setReadout("");setReady(false);}}>
-        {front ? "दवाई दिखाएँ • Scan medicine" : "चेहरा दिखाएँ • Face check"}
-      </button>
-      </>}
+      {phase === "scan" && (!front || !enrolled) && (
+        <p className="text-base text-stone-700">
+          {front
+            ? allowFace
+              ? "पहचान की सहमति सेटअप में दी गई है। चेहरा अपने आप जाँचा जा रहा है।"
+              : "पहचान सेटअप में चालू नहीं है। परिवार से मदद लें।"
+            : "दवाई का नाम और मात्रा कैमरे में साफ़ दिखाएँ।"}
+        </p>
+      )}
+      {phase === "scan" && (!front || enrolled) && !busy &&
+        /अधूरी|नहीं हो सकी|मिलान नहीं हुआ/.test(result) && (
+        <button className="w-full rounded-xl bg-teal-800 text-white p-4 font-bold"
+          disabled={!ready} onClick={check}>
+          दोबारा जाँचें • Retry scan
+        </button>
+      )}
       {enrolled && phase === "scan" && <button className="min-h-12 underline text-red-800" onClick={async () => {
         task.current?.abort();
         setBusy(false);
@@ -196,7 +208,7 @@ export function CameraPreview({ onClose, label, doseId }: CameraProps) {
         setFront(false);
         setResult("चेहरे का कोड मिटा दिया गया।");
       }}>चेहरा हटाएँ • Delete face</button>}
-      <p>दवाई की पुष्टि बाकी है। पैकेट की जाँच से गोली लेने की पुष्टि नहीं होती।</p>
+      <p>दवाई की पुष्टि बाकी है। पूरी कैमरा जाँच के बाद ही परिणाम दिखेगा।</p>
       <button className="min-h-14 w-full rounded-xl border-2 border-teal-800 text-xl" onClick={onClose}>बंद करें</button>
     </div>
   );
