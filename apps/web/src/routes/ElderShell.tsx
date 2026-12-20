@@ -87,6 +87,21 @@ function stopActiveSpeech(): void {
   }
 }
 
+async function playBase64Audio(audioBase64: string, mimeType = "audio/mpeg"): Promise<boolean> {
+  try {
+    stopActiveSpeech();
+    const audio = new Audio(`data:${mimeType};base64,${audioBase64}`);
+    activeTtsAudio = audio;
+    audio.onended = () => {
+      if (activeTtsAudio === audio) activeTtsAudio = null;
+    };
+    await audio.play();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function playSarvamTts(text: string): Promise<boolean> {
   try {
     const res = await fetch(`${getAgentsBaseUrl()}/tts`, {
@@ -98,14 +113,7 @@ async function playSarvamTts(text: string): Promise<boolean> {
     if (!res.ok) return false;
     const data = (await res.json()) as { audio_base64?: string; mime_type?: string; provider?: string };
     if (!data.audio_base64 || data.provider === "mock") return false;
-    stopActiveSpeech();
-    const audio = new Audio(`data:${data.mime_type ?? "audio/wav"};base64,${data.audio_base64}`);
-    activeTtsAudio = audio;
-    audio.onended = () => {
-      if (activeTtsAudio === audio) activeTtsAudio = null;
-    };
-    await audio.play();
-    return true;
+    return await playBase64Audio(data.audio_base64, data.mime_type ?? "audio/mpeg");
   } catch {
     return false;
   }
@@ -735,6 +743,7 @@ export function ElderShell() {
   const handleUtterance = async (text: string) => {
     setTranscript(prev => [...prev, {role:"elder", text}]);
     let replyText = "";
+    let inlineTts: { audio_base64?: string; mime_type?: string; provider?: string } | undefined;
     let backendFailed = false;
     const agentsUrl = getAgentsBaseUrl();
     if (data.monitoring && /health|दवा|दवाई|dawai|medicine/i.test(text)) {
@@ -752,6 +761,7 @@ export function ElderShell() {
             trigger: "elder_utterance",
             text,
             locale: "hi",
+            include_tts: true,
             guardian_contacts: setup?.guardian_contacts ?? [],
             routine_now: {
               recent_dialogue: transcript.slice(-10).map(m => m.role + ": " + m.text),
@@ -766,9 +776,13 @@ export function ElderShell() {
             reply_text?: string;
             interrupted_by_safety?: boolean;
             safety_verdict?: { severity?: string };
-            routine_now?: { emergency_alert?: { database?: string; delivery?: string; contacts?: number } };
+            routine_now?: {
+              emergency_alert?: { database?: string; delivery?: string; contacts?: number };
+              tts?: { audio_base64?: string; mime_type?: string; provider?: string };
+            };
           };
           replyText = (data.reply_text ?? "").trim();
+          inlineTts = data.routine_now?.tts;
           if (data.interrupted_by_safety && data.safety_verdict?.severity === "S4") {
             send("symptom",undefined,true);
             setSosSent(true);
@@ -803,7 +817,10 @@ export function ElderShell() {
     }
     setLastReply(replyText);
     setTranscript(prev => [...prev, {role:"saathi", text:replyText}]);
-    void playSarvamTts(replyText).then(played => { if (!played) speakReply(replyText); });
+    const playPromise = inlineTts?.audio_base64 && inlineTts.provider !== "mock"
+      ? playBase64Audio(inlineTts.audio_base64, inlineTts.mime_type ?? "audio/mpeg")
+      : playSarvamTts(replyText);
+    void playPromise.then(played => { if (!played) speakReply(replyText); });
     navigate("/elder/chat");
   };
 

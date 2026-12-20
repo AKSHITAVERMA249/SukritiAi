@@ -226,7 +226,7 @@ public final class HandsFree extends Service {
                 double threshold=Math.max(150,Math.min(floor,350)*2.2);
                 if(rms>threshold){voiced++;quiet=0;}
                 else {quiet++; if(voiced<3) floor=.95*floor+.05*rms;}
-                if(voiced>=3 && quiet>=28) break;
+                if(voiced>=4 && quiet>=20) break;
                 if(voiced<3 && count>=299) return null;
                 if(voiced==0 && count%10==9){
                     byte[] tail=pcm.toByteArray();pcm.reset();
@@ -285,7 +285,7 @@ public final class HandsFree extends Service {
             try { guardians=new JSONArray(PrivateMemory.read(this,"emergency_contacts")); }
             catch(Exception ignored) { guardians=new JSONArray(); }
             JSONObject result=api.post("orchestrate",new JSONObject().put("elder_id",id)
-                .put("trigger","elder_utterance").put("text",text)
+                .put("trigger","elder_utterance").put("text",text).put("include_tts",true)
                 .put("guardian_contacts",guardians)
                 .put("routine_now",new JSONObject().put("recent_dialogue",new JSONArray(history))));
             check();
@@ -303,19 +303,33 @@ public final class HandsFree extends Service {
             history.add("Elder: "+text);
             history.add("Sukriti: "+reply);
             while(history.size()>10) history.remove();
-            state("जवाब तैयार है…");
-            JSONObject tts=api.post("tts",new JSONObject().put("text",reply));
-            check();
-            if(unlocked && !PrivateMemory.open(this)) return;
-            String audioB64=tts.optString("audio_base64","");
+            String audioB64="";
+            String mimeType="audio/mpeg";
+            JSONObject routineNow=result.optJSONObject("routine_now");
+            JSONObject inlineTts=routineNow==null?null:routineNow.optJSONObject("tts");
+            if(inlineTts!=null){
+                audioB64=inlineTts.optString("audio_base64","");
+                mimeType=inlineTts.optString("mime_type","audio/mpeg");
+            }
+            if(audioB64.isEmpty()){
+                state("जवाब तैयार है…");
+                JSONObject tts=api.post("tts",new JSONObject().put("text",reply));
+                check();
+                if(unlocked && !PrivateMemory.open(this)) return;
+                audioB64=tts.optString("audio_base64","");
+                mimeType=tts.optString("mime_type","audio/mpeg");
+            }
             if(audioB64.isEmpty()) throw new IOException("Empty TTS audio");
-            play(0,Base64.decode(audioB64,Base64.DEFAULT),true);
+            play(0,Base64.decode(audioB64,Base64.DEFAULT),true,mimeType);
         }
     }
     private void play(int resource,byte[] audio) throws Exception {
-        play(resource,audio,false);
+        play(resource,audio,false,"audio/wav");
     }
     private void play(int resource,byte[] audio,boolean allowBargeIn) throws Exception {
+        play(resource,audio,allowBargeIn,"audio/wav");
+    }
+    private void play(int resource,byte[] audio,boolean allowBargeIn,String mimeType) throws Exception {
         check();
         state(allowBargeIn && aecActive
             ?"बोल रही हूँ • रोकने के लिए सुकृति बेटा कहें"
@@ -333,7 +347,8 @@ public final class HandsFree extends Service {
                     p.setDataSource(fd.getFileDescriptor(),fd.getStartOffset(),fd.getLength());
                 }
             }else{
-                temp=File.createTempFile("sukriti-tts-",".wav",getCacheDir());
+                String ext=(mimeType!=null && (mimeType.contains("mpeg") || mimeType.contains("mp3")))?".mp3":".wav";
+                temp=File.createTempFile("sukriti-tts-",ext,getCacheDir());
                 try(FileOutputStream out=new FileOutputStream(temp)){
                     out.write(audio);
                 }

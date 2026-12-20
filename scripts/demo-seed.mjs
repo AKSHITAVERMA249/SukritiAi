@@ -17,7 +17,17 @@ const seed = {
     dialect: "Hindustani",
     city: "Jaipur",
     timezone: "Asia/Kolkata",
-    onboarding_completed: true
+    onboarding_completed: true,
+    example_location: {
+      label: "Example Demo Location (Jaipur, Rajasthan)",
+      latitude: 26.9124,
+      longitude: 75.7873,
+      accuracy_meters: 25,
+      source: "demo_seed",
+      is_example: true,
+      note: "Replace with your presentation location before live demo",
+      updated_at: now
+    }
   },
   elder_profile: {
     elder_id: elderId,
@@ -88,6 +98,19 @@ const seed = {
       type: "onboarding_completed",
       severity: null,
       payload: { profileVersion: 1, medicineCount: 2, scheduleCount: 2 },
+      ts: now
+    },
+    {
+      elder_id: elderId,
+      type: "location_example",
+      severity: null,
+      payload: {
+        label: "Example Demo Location (Jaipur, Rajasthan)",
+        latitude: 26.9124,
+        longitude: 75.7873,
+        accuracy_meters: 25,
+        is_example: true
+      },
       ts: now
     }
   ]

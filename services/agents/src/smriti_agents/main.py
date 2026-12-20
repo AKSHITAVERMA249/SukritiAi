@@ -48,6 +48,7 @@ class OrchestrateRequest(BaseModel):
     routine_now: dict[str, object] = Field(default_factory=dict)
     guardian_contacts: list[GuardianContact] = Field(default_factory=list, max_length=5)
     trace_id: str | None = None
+    include_tts: bool = False
 
 
 class DeliveryWebhookPayload(BaseModel):
@@ -277,6 +278,17 @@ def create_app(
                 memory_severity,
                 event_id(request.headers.get("x-memory-event")),
             )
+        if req.include_tts and state.reply_text.strip() and isinstance(voice, LiveSttTtsAdapter):
+            try:
+                audio_bytes = await voice.synthesize(state.reply_text.strip(), req.locale)
+                if audio_bytes:
+                    state.routine_now["tts"] = {
+                        "audio_base64": base64.b64encode(audio_bytes).decode("ascii"),
+                        "mime_type": "audio/mpeg",
+                        "provider": "sarvam",
+                    }
+            except AdapterError:
+                pass
         return state
 
     @app.post("/alerts", response_model=AlertRecord, dependencies=[Depends(require_api_auth)])
@@ -349,7 +361,7 @@ def create_app(
             audio_bytes = await voice.synthesize(req.text, req.locale)
             return {
                 "audio_base64": base64.b64encode(audio_bytes).decode("ascii"),
-                "mime_type": "audio/wav",
+                "mime_type": "audio/mpeg" if isinstance(voice, LiveSttTtsAdapter) else "audio/wav",
                 "provider": "sarvam" if isinstance(voice, LiveSttTtsAdapter) else "mock",
             }
         except AdapterError as exc:

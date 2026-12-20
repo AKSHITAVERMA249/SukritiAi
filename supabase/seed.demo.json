@@ -7,7 +7,17 @@
     "dialect": "Hindustani",
     "city": "Jaipur",
     "timezone": "Asia/Kolkata",
-    "onboarding_completed": true
+    "onboarding_completed": true,
+    "example_location": {
+      "label": "Example Demo Location (Jaipur, Rajasthan)",
+      "latitude": 26.9124,
+      "longitude": 75.7873,
+      "accuracy_meters": 25,
+      "source": "demo_seed",
+      "is_example": true,
+      "note": "Replace with your presentation location before live demo",
+      "updated_at": "2026-12-20T18:30:00.000Z"
+    }
   },
   "elder_profile": {
     "elder_id": "20000000-0000-0000-0000-000000000001",
@@ -123,6 +133,19 @@
         "scheduleCount": 2
       },
       "ts": "2026-12-19T18:21:52.080Z"
+    },
+    {
+      "elder_id": "20000000-0000-0000-0000-000000000001",
+      "type": "location_example",
+      "severity": null,
+      "payload": {
+        "label": "Example Demo Location (Jaipur, Rajasthan)",
+        "latitude": 26.9124,
+        "longitude": 75.7873,
+        "accuracy_meters": 25,
+        "is_example": true
+      },
+      "ts": "2026-12-20T18:30:00.000Z"
     }
   ]
 }

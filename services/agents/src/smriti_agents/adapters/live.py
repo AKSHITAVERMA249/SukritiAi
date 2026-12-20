@@ -263,6 +263,7 @@ class LiveSttTtsAdapter(SttTtsAdapter):
                     "speaker": "shubh",
                     "model": "bulbul:v3",
                     "speech_sample_rate": 16000,
+                    "output_audio_codec": "mp3",
                 },
                 headers={"api-subscription-key": self._s.sarvam_api_key},
                 timeout_s=20.0,
