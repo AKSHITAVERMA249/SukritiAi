@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import weakref
 
 import httpx
 
@@ -121,7 +122,9 @@ class LiveLLMAdapter(LLMAdapter):
             url = self._s.sarvam_api_url.rstrip("/") + "/v2/chat/completions"
             headers = {"api-subscription-key": self._s.sarvam_api_key}
             payload["model"] = "sarvam-105b-conversations"
-            payload["max_tokens"] = 350
+            payload["max_tokens"] = request.max_tokens or 180
+        elif request.max_tokens is not None:
+            payload["max_tokens"] = request.max_tokens
         async with _use_client(self._client) as client:
             resp = await _post_with_retry(
                 client,
@@ -259,6 +262,7 @@ class LiveSttTtsAdapter(SttTtsAdapter):
                     "target_language_code": lang_code,
                     "speaker": "shubh",
                     "model": "bulbul:v3",
+                    "speech_sample_rate": 16000,
                 },
                 headers={"api-subscription-key": self._s.sarvam_api_key},
                 timeout_s=20.0,
@@ -346,19 +350,28 @@ class LivePushAdapter(PushAdapter):
         return {"push_id": push_id, "status": "sent"}
 
 
+_pooled_clients: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, httpx.AsyncClient] = (
+    weakref.WeakKeyDictionary()
+)
+
+
 class _use_client:
-    """Reuses injected httpx.AsyncClient in tests, or opens/closes one per call."""
+    """Reuses injected httpx.AsyncClient in tests, or a pooled keep-alive client per event loop."""
 
     def __init__(self, client: httpx.AsyncClient | None) -> None:
         self._external = client
-        self._owned: httpx.AsyncClient | None = None
 
     async def __aenter__(self) -> httpx.AsyncClient:
         if self._external is not None:
             return self._external
-        self._owned = httpx.AsyncClient()
-        return self._owned
+        loop = asyncio.get_running_loop()
+        client = _pooled_clients.get(loop)
+        if client is None or client.is_closed:
+            client = httpx.AsyncClient(
+                limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
+            )
+            _pooled_clients[loop] = client
+        return client
 
     async def __aexit__(self, *_: object) -> None:
-        if self._owned is not None:
-            await self._owned.aclose()
+        return None

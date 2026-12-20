@@ -16,7 +16,7 @@ function watchPause(stream: MediaStream, stop: () => void) {
       if (power > 0.00025) {
         voiced++;
         lastVoice = Date.now();
-      } else if (voiced >= 3 && Date.now() - lastVoice >= 2200) {
+      } else if (voiced >= 3 && Date.now() - lastVoice >= 1500) {
         stop();
       }
     }, 100);

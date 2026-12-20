@@ -143,18 +143,9 @@ class Orchestrator:
         self._saathi_prompt = load_prompt("saathi")
         self._safety_prompt = load_prompt("safety")
 
-    async def _classify_safety(self, state: GraphState) -> SafetyVerdict:
-        if state.trigger == "sos":
-            return SafetyVerdict(
-                severity="S4",
-                category="explicit_sos",
-                source="rules",
-                reasons=["sos_button_pressed"],
-            )
-        # Always run deterministic rules first (instant, zero LLM wait for known emergencies)
-        rules_verdict = classify_safety_rules(state.text)
-        if rules_verdict.is_interrupt:
-            return rules_verdict
+    async def _classify_safety_llm(
+        self, state: GraphState, rules_verdict: SafetyVerdict
+    ) -> SafetyVerdict:
         llm_verdict: SafetyVerdict | None = None
         if state.trigger == "elder_utterance" and state.text.strip():
             try:
@@ -164,10 +155,11 @@ class Orchestrator:
                             system_prompt=self._safety_prompt,
                             user_message=state.text,
                             locale=state.locale,
-                            timeout_s=min(8.0, LLM_TIMEOUT_SECONDS),
+                            timeout_s=min(6.0, LLM_TIMEOUT_SECONDS),
+                            max_tokens=80,
                         )
                     ),
-                    timeout=min(8.0, LLM_TIMEOUT_SECONDS),
+                    timeout=min(6.0, LLM_TIMEOUT_SECONDS),
                 )
                 if not resp.mock:
                     payload = _LLMSafetyPayload.model_validate(json.loads(resp.text))
@@ -180,6 +172,20 @@ class Orchestrator:
             except (AdapterError, TimeoutError, ValidationError, ValueError, RuntimeError):
                 llm_verdict = None
         return merge_safety_verdicts(rules_verdict, llm_verdict)
+
+    async def _classify_safety(self, state: GraphState) -> SafetyVerdict:
+        if state.trigger == "sos":
+            return SafetyVerdict(
+                severity="S4",
+                category="explicit_sos",
+                source="rules",
+                reasons=["sos_button_pressed"],
+            )
+        # Always run deterministic rules first (instant, zero LLM wait for known emergencies)
+        rules_verdict = classify_safety_rules(state.text)
+        if rules_verdict.is_interrupt:
+            return rules_verdict
+        return await self._classify_safety_llm(state, rules_verdict)
 
     async def _route_intent(self, state: GraphState) -> RouteDecision:
         det = route_deterministic_trigger(state.trigger)
@@ -200,10 +206,11 @@ class Orchestrator:
                         system_prompt=self._router_prompt,
                         user_message=state.text,
                         locale=state.locale,
-                        timeout_s=LLM_TIMEOUT_SECONDS,
+                        timeout_s=min(6.0, LLM_TIMEOUT_SECONDS),
+                        max_tokens=80,
                     )
                 ),
-                timeout=LLM_TIMEOUT_SECONDS,
+                timeout=min(6.0, LLM_TIMEOUT_SECONDS),
             )
             if resp.mock:
                 return _rule_intent_fallback(state.text)
@@ -222,13 +229,25 @@ class Orchestrator:
     ) -> str:
         # Only the current utterance drives safety classification and routing.
         history = _parse_recent_dialogue(state.routine_now.get("recent_dialogue"))
-        message = state.text
+        extra: dict[str, object] = {}
+        meds = state.routine_now.get("medicines")
+        if isinstance(meds, list) and meds:
+            clean_meds = [
+                {"name": str(m.get("label", ""))[:80], "times": m.get("times", [])[:6]}
+                for m in meds[:10]
+                if isinstance(m, dict) and str(m.get("label", "")).strip()
+            ]
+            if clean_meds:
+                extra["scheduled_medicines"] = clean_meds
         if memory:
             context = await memory.context(state.text)
             if context:
-                message = json.dumps(
-                    {"conversation": state.text, "private_context": context}, ensure_ascii=False
-                )
+                extra["private_context"] = context
+        message = (
+            json.dumps({"conversation": state.text, **extra}, ensure_ascii=False)
+            if extra
+            else state.text
+        )
         try:
             resp = await asyncio.wait_for(
                 self._llm.generate(
@@ -236,11 +255,12 @@ class Orchestrator:
                         system_prompt=self._saathi_prompt,
                         user_message=message,
                         locale=state.locale,
-                        timeout_s=LLM_TIMEOUT_SECONDS,
+                        timeout_s=min(10.0, LLM_TIMEOUT_SECONDS),
                         history=history,
+                        max_tokens=180,
                     )
                 ),
-                timeout=LLM_TIMEOUT_SECONDS,
+                timeout=min(10.0, LLM_TIMEOUT_SECONDS),
             )
             reply = resp.text.strip()
             if not reply:
@@ -275,13 +295,46 @@ class Orchestrator:
         )
 
         # An emergency must never wait for a model round trip.
-        safety_verdict = await self._classify_safety(state)
-        if safety_verdict.is_interrupt:
+        speculative_reply: str | None = None
+        if state.trigger == "sos":
+            safety_verdict = SafetyVerdict(
+                severity="S4",
+                category="explicit_sos",
+                source="rules",
+                reasons=["sos_button_pressed"],
+            )
             route_decision = RouteDecision(
                 agent="safety", confidence=1.0, reason="safety_interrupt", deterministic=True
             )
         else:
-            route_decision = await self._route_intent(state)
+            rules_verdict = classify_safety_rules(state.text)
+            if rules_verdict.is_interrupt:
+                safety_verdict = rules_verdict
+                route_decision = RouteDecision(
+                    agent="safety", confidence=1.0, reason="safety_interrupt", deterministic=True
+                )
+            elif (
+                state.trigger == "elder_utterance"
+                and state.text.strip()
+                and not _INJECTION_RE.search(state.text)
+            ):
+                # Run safety, routing, and reply generation in ONE parallel wave to cut latency ~3x.
+                safety_verdict, route_decision, speculative_reply = await asyncio.gather(
+                    self._classify_safety_llm(state, rules_verdict),
+                    self._route_intent(state),
+                    self._generate_saathi_reply(state, memory),
+                )
+            else:
+                safety_verdict = await self._classify_safety_llm(state, rules_verdict)
+                if safety_verdict.is_interrupt:
+                    route_decision = RouteDecision(
+                        agent="safety",
+                        confidence=1.0,
+                        reason="safety_interrupt",
+                        deterministic=True,
+                    )
+                else:
+                    route_decision = await self._route_intent(state)
         state.safety_verdict = safety_verdict
         state.route = route_decision
 
@@ -339,14 +392,23 @@ class Orchestrator:
                 _enforce_tool_allowlist("health", act.tool_name, state.tool_calls_used)
                 state.tool_calls_used += 1
                 state.pending_actions.append(act)
-            state.reply_text = reply
+            if state.trigger == "elder_utterance":
+                # Answer the elder's actual health/medicine question instead of a generic check-in prompt.
+                guard = check_saathi_guardrail(state.text)
+                state.reply_text = guard or (
+                    speculative_reply
+                    if speculative_reply is not None
+                    else await self._generate_saathi_reply(state, memory)
+                )
+            else:
+                state.reply_text = reply
         elif agent == "restock":
             _enforce_tool_allowlist("restock", "read_stock", state.tool_calls_used)
             state.tool_calls_used += 1
             state.pending_actions.append(
                 PendingAction(action_type="check_stock", tool_name="read_stock", payload={})
             )
-            state.reply_text = "Main dawai ka stock check kar raha hoon."
+            state.reply_text = "मैं दवाई का स्टॉक जाँच रही हूँ। कृपया परिवार से भी पुष्टि कर लें।"
         elif agent == "verification":
             _enforce_tool_allowlist("verification", "verify_medicine", state.tool_calls_used)
             state.tool_calls_used += 1
@@ -357,7 +419,7 @@ class Orchestrator:
                     payload={"requires_explicit_ok": True},
                 )
             )
-            state.reply_text = "Kripya pehle 'ठीक है / OK' dabayein, phir dawai dikhayein."
+            state.reply_text = "कृपया पहले 'ठीक है / OK' दबाएँ, फिर दवाई कैमरे के सामने दिखाएँ।"
         elif agent == "activity":
             _enforce_tool_allowlist("activity", "classify_signal", state.tool_calls_used)
             state.tool_calls_used += 1
@@ -371,7 +433,11 @@ class Orchestrator:
             state.reply_text = (
                 ""
                 if state.trigger == "extension_signal"
-                else await self._generate_saathi_reply(state, memory)
+                else (
+                    speculative_reply
+                    if speculative_reply is not None
+                    else await self._generate_saathi_reply(state, memory)
+                )
             )
         elif agent == "guardian":
             _enforce_tool_allowlist("guardian", "get_timeline", state.tool_calls_used)
@@ -382,7 +448,11 @@ class Orchestrator:
             state.reply_text = "Timeline retrieved using read-only Guardian tools."
         else:
             # Saathi companion (safe fallback for unknown or injection-guarded inputs)
-            state.reply_text = await self._generate_saathi_reply(state, memory)
+            state.reply_text = (
+                speculative_reply
+                if speculative_reply is not None
+                else await self._generate_saathi_reply(state, memory)
+            )
 
         state.events.append(
             EventRecord(

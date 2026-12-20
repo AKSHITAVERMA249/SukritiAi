@@ -212,7 +212,7 @@ public final class HandsFree extends Service {
                 double threshold=Math.max(150,Math.min(floor,350)*2.2);
                 if(rms>threshold){voiced++;quiet=0;}
                 else {quiet++; if(voiced<3) floor=.95*floor+.05*rms;}
-                if(voiced>=3 && quiet>=44) break;
+                if(voiced>=3 && quiet>=28) break;
                 if(voiced<3 && count>=299) return null;
                 if(voiced==0 && count%10==9){
                     byte[] tail=pcm.toByteArray();pcm.reset();
@@ -353,6 +353,6 @@ public final class HandsFree extends Service {
             if(listeningForWake) stopMic();
             if(temp!=null && temp.exists()) temp.delete();
         }
-        Thread.sleep(180);
+        Thread.sleep(80);
     }
 }

@@ -207,12 +207,56 @@ def test_normal_conversation_history_and_activity_reply() -> None:
         assert state.route.agent == "activity"
         assert state.pending_actions[0].tool_name == "classify_signal"
         assert state.reply_text == "कश्मीर बहुत सुंदर जगह है। वहाँ डल झील और बर्फ़ से ढके पहाड़ हैं।"
-        saathi_req = llm.requests[-1]
+        saathi_req = next(r for r in llm.requests if "Saathi" in r.system_prompt)
         assert saathi_req.user_message == "मुझे कश्मीर जाना है, कश्मीर के बारे में कुछ बताओ"
         assert saathi_req.history == [
             {"role": "user", "content": "नमस्ते"},
             {"role": "assistant", "content": "नमस्ते! आज क्या बात करनी है?"},
         ]
+
+    asyncio.run(run())
+
+
+def test_health_utterance_returns_contextual_reply_not_generic_checkin() -> None:
+    import json
+
+    class HealthLLM:
+        def __init__(self) -> None:
+            self.seen_saathi_message = ""
+
+        async def generate(self, request: LLMRequest) -> LLMResponse:
+            if request.system_prompt.startswith("# Router"):
+                return LLMResponse(
+                    text=json.dumps({"agent": "health", "confidence": 0.9, "reason": "med_time"}),
+                    provider="fake",
+                    mock=False,
+                )
+            if request.system_prompt.startswith("# Safety"):
+                return LLMResponse(
+                    text='{"severity":"S1","category":"routine","reason":"safe"}',
+                    provider="fake",
+                    mock=False,
+                )
+            self.seen_saathi_message = request.user_message
+            return LLMResponse(
+                text="आपकी Amlodipine 5 mg दवाई सुबह 08:30 बजे तय है।",
+                provider="fake",
+                mock=False,
+            )
+
+    async def run() -> None:
+        llm = HealthLLM()
+        orch = Orchestrator(llm=llm, clock=FakeClock())
+        state = await orch.run(
+            elder_id="e1",
+            trigger="elder_utterance",
+            text="मेरी BP की दवाई कब लेनी है?",
+            routine_now={"medicines": [{"label": "Amlodipine 5 mg", "times": ["08:30"]}]},
+        )
+        assert state.route.agent == "health"
+        assert any(a.tool_name == "log_checkin" for a in state.pending_actions)
+        assert "08:30" in state.reply_text
+        assert "Amlodipine 5 mg" in llm.seen_saathi_message
 
     asyncio.run(run())
 

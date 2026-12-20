@@ -716,7 +716,12 @@ export function ElderShell() {
             trigger: "elder_utterance",
             text,
             locale: "hi",
-            routine_now: {recent_dialogue: transcript.slice(-10).map(m => m.role + ": " + m.text)}
+            routine_now: {
+              recent_dialogue: transcript.slice(-10).map(m => m.role + ": " + m.text),
+              ...(setup?.medicines?.length
+                ? { medicines: setup.medicines.slice(0, 10).map(m => ({ label: m.label, times: m.times })) }
+                : {})
+            }
           })
         });
         if (res.ok) {

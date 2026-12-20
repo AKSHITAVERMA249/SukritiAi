@@ -17,6 +17,7 @@ class LLMRequest(BaseModel):
     locale: Locale = "hi"
     timeout_s: float = 20.0
     history: list[dict[str, str]] = Field(default_factory=list)
+    max_tokens: int | None = None
 
 
 class LLMResponse(BaseModel):
