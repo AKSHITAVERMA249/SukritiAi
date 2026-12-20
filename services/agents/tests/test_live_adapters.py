@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import hmac
 import json
 
 import httpx
@@ -86,6 +88,8 @@ def test_live_adapters_contract_and_retry() -> None:
             assert b"audio/webm" in request.content
             return httpx.Response(200, json={"transcript": "Maine dawai le li"})
         if "generateContent" in str(request.url):
+            assert "key=" not in str(request.url)
+            assert request.headers["x-goog-api-key"] == "test-llm"
             return httpx.Response(
                 200,
                 json={"candidates": [{"content": {"parts": [{"text": "Maine dawai le li"}]}}]},
@@ -183,3 +187,42 @@ def test_delivery_webhook_triggers_next_channel_on_failure() -> None:
     )
     assert delivered.status_code == 200
     assert delivered.json()["trigger_next_channel"] is False
+
+
+def test_api_token_and_webhook_hmac_guards() -> None:
+    app = create_app(
+        settings=Settings(agents_api_token="sec-tok", webhook_secret="wh-sec"),
+        clock=FakeClock(),
+    )
+    client = TestClient(app)
+
+    unauth = client.post("/orchestrate", json={"elder_id": "e1", "trigger": "sos", "text": "sos"})
+    assert unauth.status_code == 401
+    auth = client.post(
+        "/orchestrate",
+        json={"elder_id": "e1", "trigger": "sos", "text": "sos"},
+        headers={"Authorization": "Bearer sec-tok"},
+    )
+    assert auth.status_code == 200
+
+    body = json.dumps(
+        {
+            "elder_id": "e1",
+            "escalation_step_id": "s1",
+            "channel": "sms",
+            "status": "delivered",
+            "idempotency_key": "k-wh",
+        }
+    ).encode()
+    bad_wh = client.post(
+        "/webhooks/delivery", content=body, headers={"Content-Type": "application/json"}
+    )
+    assert bad_wh.status_code == 401
+
+    sig = hmac.new(b"wh-sec", body, hashlib.sha256).hexdigest()
+    ok_wh = client.post(
+        "/webhooks/delivery",
+        content=body,
+        headers={"Content-Type": "application/json", "X-Webhook-Signature": sig},
+    )
+    assert ok_wh.status_code == 200

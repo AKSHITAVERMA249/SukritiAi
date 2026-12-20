@@ -25,6 +25,12 @@ class Settings(BaseSettings):
 
     supabase_url: str = "http://127.0.0.1:54321"
     supabase_service_role_key: str = ""
+    allowed_origins: str = (
+        "http://localhost:5173,http://localhost:5174,"
+        "https://sukritiai.vercel.app,https://localhost,capacitor://localhost"
+    )
+    agents_api_token: str = ""
+    webhook_secret: str = ""
 
     # Provider secrets & endpoints (env only, used when adapter=live)
     # Gemini OpenAI-compatible endpoint works with zero extra SDKs

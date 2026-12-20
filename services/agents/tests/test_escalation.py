@@ -130,4 +130,10 @@ def test_channel_failure_falls_through_to_whatsapp() -> None:
         channels = [s.channel for s in alert.steps]
         assert channels == ["push", "whatsapp"]
 
+        clk.advance_seconds(1801)
+        after_s2 = await ex.tick(alert.id, GUARDIANS)
+        assert after_s2.state == "closed"
+        assert after_s2.closed_reason == "s2_escalated_to_secondary"
+        assert after_s2.emergency_112_prompt is False
+
     asyncio.run(run())

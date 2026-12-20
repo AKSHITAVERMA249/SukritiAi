@@ -209,7 +209,7 @@ class LiveSttTtsAdapter(SttTtsAdapter):
         _require_key("gemini-stt", self._s.llm_api_key)
         url = (
             f"https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{self._s.llm_model}:generateContent?key={self._s.llm_api_key}"
+            f"{self._s.llm_model}:generateContent"
         )
         encoded = base64.b64encode(audio_bytes).decode("ascii")
         payload: dict[str, object] = {
@@ -229,7 +229,12 @@ class LiveSttTtsAdapter(SttTtsAdapter):
         }
         async with _use_client(self._client) as client:
             resp = await _post_with_retry(
-                client, "gemini-stt", url, json_body=payload, headers={}, timeout_s=25.0
+                client,
+                "gemini-stt",
+                url,
+                json_body=payload,
+                headers={"x-goog-api-key": self._s.llm_api_key},
+                timeout_s=25.0,
             )
         data = resp.json()
         return str(data["candidates"][0]["content"]["parts"][0]["text"]).strip()

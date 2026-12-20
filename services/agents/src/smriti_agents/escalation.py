@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 from typing import Literal
+from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
@@ -122,6 +123,7 @@ class EscalationExecutor:
         self._push = push
         self._messaging = messaging
         self._clock = clock or SystemClock()
+        # shortcut: in-memory state resets on serverless cold start; persist to Postgres before prod
         self._alerts: dict[str, AlertRecord] = {}
         self._by_key: dict[str, str] = {}
         self._seen_steps: set[str] = set()
@@ -218,7 +220,7 @@ class EscalationExecutor:
             return self._alerts[existing_id]
 
         cfg = config or EscalationConfig()
-        alert_id = f"alert-{len(self._alerts) + 1}"
+        alert_id = f"alert-{uuid4().hex[:12]}"
         now = self._clock.now()
         alert = AlertRecord(
             id=alert_id,
@@ -300,10 +302,15 @@ class EscalationExecutor:
             await self._notify_guardian(
                 alert, ordered[1], "notify_g2", ["push", "whatsapp", "call"], alert.summary
             )
-            alert.state = "wait_ack_t2"
-            wait_s = cfg.t2_s3_seconds if alert.severity == "S3" else cfg.s2_secondary_seconds
-            due = now + timedelta(seconds=wait_s)
-            alert.next_action_at = due.isoformat().replace("+00:00", "Z")
+            if alert.severity == "S2":
+                # SPEC §7.1: S2 stops at secondary guardian (does not fan out to all/112)
+                alert.state = "closed"
+                alert.closed_reason = "s2_escalated_to_secondary"
+                alert.next_action_at = None
+            else:
+                alert.state = "wait_ack_t2"
+                due = now + timedelta(seconds=cfg.t2_s3_seconds)
+                alert.next_action_at = due.isoformat().replace("+00:00", "Z")
         elif nxt in ("notify_all", "wait_ack_t2"):
             alert.state = "notify_all"
             alert.emergency_112_prompt = alert.severity in ("S3", "S4")

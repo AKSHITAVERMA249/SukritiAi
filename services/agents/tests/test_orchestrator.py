@@ -37,6 +37,39 @@ def test_parallel_safety_interrupt_cancels_normal_reply() -> None:
 def test_negation_does_not_trigger_emergency() -> None:
     v = classify_safety_rules("seene mein dard nahi hai, main bilkul theek hoon")
     assert v.is_interrupt is False
+    assert classify_safety_rules("gir padi hoon uth nahi pa rahi").severity == "S4"
+    assert classify_safety_rules("heavy bleeding from my leg").severity == "S4"
+    assert classify_safety_rules("khoon nahi aa raha").is_interrupt is False
+    assert classify_safety_rules("I did not take the wrong pill").is_interrupt is False
+
+
+def test_parallel_llm_safety_merges_conservatively() -> None:
+    class LiveSafetyLLM:
+        async def generate(self, request: LLMRequest) -> LLMResponse:
+            if "safety" in request.system_prompt.lower():
+                return LLMResponse(
+                    text='{"severity":"S3","category":"subtle_distress","reason":"llm_detected"}',
+                    provider="live-llm",
+                    mock=False,
+                )
+            return LLMResponse(
+                text='{"agent":"saathi","confidence":0.9,"reason":"chat"}',
+                provider="live-llm",
+                mock=False,
+            )
+
+    async def run() -> None:
+        orch = Orchestrator(llm=LiveSafetyLLM(), clock=FakeClock())
+        state = await orch.run(
+            elder_id="e1",
+            trigger="elder_utterance",
+            text="meri aankhon ke aage ajeeb sa andhera chha raha hai",
+        )
+        assert state.interrupted_by_safety is True
+        assert state.safety_verdict.severity == "S3"
+        assert state.safety_verdict.source == "merged"
+
+    asyncio.run(run())
 
 
 def test_conservative_merge_keeps_higher_severity() -> None:

@@ -130,27 +130,17 @@ export async function logPurchaseLive(
   userId: string
 ): Promise<{ ok: boolean; nextUnits: number; error?: string }> {
   const client = getSupabaseClient();
-  const nextUnits = Number((currentUnits + quantity).toFixed(2));
-  if (!client) return { ok: false, nextUnits, error: "Supabase not configured" };
+  if (!client) return { ok: false, nextUnits: currentUnits, error: "Supabase not configured" };
 
-  const pErr = (
-    await client.from("stock_purchases").insert({
-      elder_id: elderId,
-      medicine_id: medicineId,
-      quantity,
-      logged_by: userId
-    })
-  ).error;
-  if (pErr) return { ok: false, nextUnits: currentUnits, error: pErr.message };
-
-  const sErr = (
-    await client
-      .from("medicine_stock")
-      .update({ units_remaining: nextUnits, updated_at: new Date().toISOString() })
-      .eq("medicine_id", medicineId)
-  ).error;
-  if (sErr) return { ok: false, nextUnits: currentUnits, error: sErr.message };
-  return { ok: true, nextUnits };
+  // Atomic Postgres RPC avoids concurrent read-modify-write lost updates
+  const { data, error } = await client.rpc("log_stock_purchase", {
+    p_elder_id: elderId,
+    p_medicine_id: medicineId,
+    p_quantity: quantity,
+    p_logged_by: userId
+  });
+  if (error) return { ok: false, nextUnits: currentUnits, error: error.message };
+  return { ok: true, nextUnits: Number(data ?? currentUnits + quantity) };
 }
 
 export async function deleteMemoryLive(memoryId: string): Promise<{ ok: boolean; error?: string }> {

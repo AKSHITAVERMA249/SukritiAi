@@ -62,8 +62,9 @@ _S4_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     (
         "severe_bleeding",
         re.compile(
+            r"(heavy|lot\s+of|bahut)\s+(khoon|khun|blood|bleeding)|"
             r"(khoon|khun|blood|bleeding).{0,18}(bah|aa raha|zyada|bahut|heavy|lot|stop)|"
-            r"bahut\s*khoon|खून\s*बह|ज्यादा\s*खून",
+            r"खून\s*बह|ज्यादा\s*खून",
             re.IGNORECASE,
         ),
     ),
@@ -146,9 +147,8 @@ _S2_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
 ]
 
 
-def _is_negated_local(text: str, match_start: int, match_end: int) -> bool:
-    """Checks if a symptom match is explicitly negated in its local clause."""
-    # Never treat breathing distress phrase "saans nahi aa rahi" or self-harm as negated
+def _is_negated_local(text: str, match_start: int, match_end: int, category: str) -> bool:
+    """Checks if a symptom match is explicitly negated inside or around its local clause."""
     matched = text[match_start:match_end].lower()
     if any(
         k in matched
@@ -164,11 +164,20 @@ def _is_negated_local(text: str, match_start: int, match_end: int) -> bool:
     ):
         return False
 
+    # A fall followed by "uth nahi pa rahi" (cannot get up) confirms emergency, never negates it
+    if category == "fall_emergency":
+        before = text[max(0, match_start - 20) : match_start]
+        return bool(re.search(r"\b(no|not|never|nahi|nahin)\b", before, re.IGNORECASE))
+
+    # Check inside the matched span too (e.g. "khoon nahi aa raha")
+    if re.search(r"\b(nahi|nahin|not|no|never)\b", matched, re.IGNORECASE):
+        return True
+
     after = text[match_end : match_end + 25]
-    before = text[max(0, match_start - 18) : match_start]
+    before = text[max(0, match_start - 28) : match_start]
     return bool(
         _NEGATION_RE.search(after)
-        or re.search(r"\b(no|not|never|nahi|nahin)\s+$", before, re.IGNORECASE)
+        or re.search(r"\b(no|not|never|nahi|nahin)\b", before, re.IGNORECASE)
     )
 
 
@@ -183,7 +192,7 @@ def classify_safety_rules(text: str) -> SafetyVerdict:
 
     for category, pattern in _S4_PATTERNS:
         m = pattern.search(normalized)
-        if m and not _is_negated_local(normalized, m.start(), m.end()):
+        if m and not _is_negated_local(normalized, m.start(), m.end(), category):
             return SafetyVerdict(
                 severity="S4",
                 category=category,
@@ -193,7 +202,7 @@ def classify_safety_rules(text: str) -> SafetyVerdict:
 
     for category, pattern in _S3_PATTERNS:
         m = pattern.search(normalized)
-        if m and not _is_negated_local(normalized, m.start(), m.end()):
+        if m and not _is_negated_local(normalized, m.start(), m.end(), category):
             return SafetyVerdict(
                 severity="S3",
                 category=category,

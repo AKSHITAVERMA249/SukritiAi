@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import base64
+import hashlib
+import hmac
 from typing import Literal
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, SecretStr
 
@@ -108,13 +110,29 @@ def create_app(
         clock=clk,
     )
 
+    origins = [o.strip() for o in cfg.allowed_origins.split(",") if o.strip()]
     app = FastAPI(title="Smriti AI Agents Service", version="0.1.0")
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_origins=origins,
+        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_headers=[
+            "Content-Type",
+            "Authorization",
+            "X-Webhook-Signature",
+            "x-memory-token",
+            "x-memory-consent",
+            "x-memory-recall",
+            "x-memory-event",
+        ],
     )
+
+    def require_api_auth(authorization: str | None = Header(default=None)) -> None:
+        if not cfg.agents_api_token:
+            return
+        expected = f"Bearer {cfg.agents_api_token}"
+        if not authorization or not hmac.compare_digest(authorization, expected):
+            raise HTTPException(status_code=401, detail="Unauthorized")
 
     @app.get("/health")
     async def health() -> dict[str, object]:
@@ -133,7 +151,7 @@ def create_app(
             },
         }
 
-    @app.post("/orchestrate", response_model=GraphState)
+    @app.post("/orchestrate", response_model=GraphState, dependencies=[Depends(require_api_auth)])
     async def orchestrate(
         req: OrchestrateRequest, request: Request, tasks: BackgroundTasks
     ) -> GraphState:
@@ -174,7 +192,7 @@ def create_app(
             )
         return state
 
-    @app.post("/alerts", response_model=AlertRecord)
+    @app.post("/alerts", response_model=AlertRecord, dependencies=[Depends(require_api_auth)])
     async def create_alert(req: CreateAlertRequest) -> AlertRecord:
         return await escalation.trigger(
             elder_id=req.elder_id,
@@ -186,7 +204,7 @@ def create_app(
             guardians=req.guardians,
         )
 
-    @app.post("/sos", response_model=AlertRecord)
+    @app.post("/sos", response_model=AlertRecord, dependencies=[Depends(require_api_auth)])
     async def sos(req: SosRequest) -> AlertRecord:
         return await escalation.trigger(
             elder_id=req.elder_id,
@@ -198,7 +216,11 @@ def create_app(
             guardians=req.guardians,
         )
 
-    @app.post("/alerts/{alert_id}/ack", response_model=AlertRecord)
+    @app.post(
+        "/alerts/{alert_id}/ack",
+        response_model=AlertRecord,
+        dependencies=[Depends(require_api_auth)],
+    )
     async def ack_alert(alert_id: str, req: AckRequest) -> AlertRecord:
         if escalation.get_alert(alert_id) is None:
             raise HTTPException(status_code=404, detail="Alert not found")
@@ -209,13 +231,17 @@ def create_app(
             guardians=req.guardians,
         )
 
-    @app.post("/alerts/{alert_id}/elder-confirm", response_model=AlertRecord)
+    @app.post(
+        "/alerts/{alert_id}/elder-confirm",
+        response_model=AlertRecord,
+        dependencies=[Depends(require_api_auth)],
+    )
     async def elder_confirm(alert_id: str) -> AlertRecord:
         if escalation.get_alert(alert_id) is None:
             raise HTTPException(status_code=404, detail="Alert not found")
         return await escalation.confirm_elder_ok(alert_id)
 
-    @app.post("/stt")
+    @app.post("/stt", dependencies=[Depends(require_api_auth)])
     async def stt_endpoint(req: SttRequest) -> dict[str, str]:
         try:
             audio_bytes = base64.b64decode(req.audio_base64)
@@ -230,7 +256,7 @@ def create_app(
         except AdapterError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
 
-    @app.post("/tts")
+    @app.post("/tts", dependencies=[Depends(require_api_auth)])
     async def tts_endpoint(req: TtsRequest) -> dict[str, str]:
         try:
             audio_bytes = await voice.synthesize(req.text, req.locale)
@@ -243,7 +269,18 @@ def create_app(
             raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     @app.post("/webhooks/delivery")
-    async def delivery_webhook(payload: DeliveryWebhookPayload) -> dict[str, object]:
+    async def delivery_webhook(
+        payload: DeliveryWebhookPayload,
+        request: Request,
+        x_webhook_signature: str | None = Header(default=None),
+    ) -> dict[str, object]:
+        if cfg.webhook_secret:
+            raw = await request.body()
+            expected = hmac.new(
+                cfg.webhook_secret.encode("utf-8"), raw, hashlib.sha256
+            ).hexdigest()
+            if not x_webhook_signature or not hmac.compare_digest(x_webhook_signature, expected):
+                raise HTTPException(status_code=401, detail="Invalid webhook signature")
         # SPEC R-7.5 / R-7.8: failed/undelivered triggers immediate fall-through to next channel
         failed = payload.status in ("failed", "undelivered")
         event = EventRecord(

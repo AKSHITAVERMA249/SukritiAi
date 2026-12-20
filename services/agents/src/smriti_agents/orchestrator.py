@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from smriti_agents.adapters.interfaces import LLMAdapter, LLMRequest
 from smriti_agents.adapters.live import AdapterError
@@ -29,6 +29,7 @@ from smriti_agents.state import (
     PendingAction,
     RouteDecision,
     SafetyVerdict,
+    SeverityOrNone,
     TriggerType,
 )
 
@@ -46,6 +47,12 @@ class _LLMIntentPayload(BaseModel):
     agent: AgentName
     confidence: float = 0.5
     reason: str = "llm_intent"
+
+
+class _LLMSafetyPayload(BaseModel):
+    severity: SeverityOrNone = "NONE"
+    category: str = "safe"
+    reason: str = "llm_safety"
 
 
 def load_prompt(name: str) -> str:
@@ -109,6 +116,7 @@ class Orchestrator:
         self._clock = clock or SystemClock()
         self._router_prompt = load_prompt("router")
         self._saathi_prompt = load_prompt("saathi")
+        self._safety_prompt = load_prompt("safety")
 
     async def _classify_safety(self, state: GraphState) -> SafetyVerdict:
         if state.trigger == "sos":
@@ -118,9 +126,35 @@ class Orchestrator:
                 source="rules",
                 reasons=["sos_button_pressed"],
             )
-        # Always run deterministic rules first (works offline with no LLM)
+        # Always run deterministic rules first (instant, zero LLM wait for known emergencies)
         rules_verdict = classify_safety_rules(state.text)
-        return merge_safety_verdicts(rules_verdict, None)
+        if rules_verdict.is_interrupt:
+            return rules_verdict
+        llm_verdict: SafetyVerdict | None = None
+        if state.trigger == "elder_utterance" and state.text.strip():
+            try:
+                resp = await asyncio.wait_for(
+                    self._llm.generate(
+                        LLMRequest(
+                            system_prompt=self._safety_prompt,
+                            user_message=state.text,
+                            locale=state.locale,
+                            timeout_s=min(8.0, LLM_TIMEOUT_SECONDS),
+                        )
+                    ),
+                    timeout=min(8.0, LLM_TIMEOUT_SECONDS),
+                )
+                if not resp.mock:
+                    payload = _LLMSafetyPayload.model_validate(json.loads(resp.text))
+                    llm_verdict = SafetyVerdict(
+                        severity=payload.severity,
+                        category=payload.category,
+                        source="llm",
+                        reasons=[payload.reason],
+                    )
+            except (AdapterError, TimeoutError, ValidationError, ValueError, RuntimeError):
+                llm_verdict = None
+        return merge_safety_verdicts(rules_verdict, llm_verdict)
 
     async def _route_intent(self, state: GraphState) -> RouteDecision:
         det = route_deterministic_trigger(state.trigger)
