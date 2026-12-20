@@ -3,7 +3,10 @@ import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import App from "../App";
 
-vi.mock("../lib/supabase", () => ({ isSupabaseConfigured: () => true }));
+vi.mock("../lib/supabase", () => ({
+  isSupabaseConfigured: () => true,
+  getSupabaseClient: () => null
+}));
 vi.mock("../lib/liveData", () => ({
   fetchGuardianSnapshot: async () => ({
     connected: true, elderName: null, alerts: [], events: [], stock: [], memories: [], error: "Offline"

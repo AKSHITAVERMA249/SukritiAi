@@ -79,7 +79,9 @@ describe("M8: Elder app (/elder)", () => {
       act(() => {
         vi.advanceTimersByTime(2100);
       });
-      expect(screen.getByText(/फ़ोन या संदेश नहीं भेजा गया/)).toBeInTheDocument();
+      expect(screen.getByText(/SOS \/ सुरक्षा जाँच शुरू हुई/)).toBeInTheDocument();
+      expect(screen.getByText(/Starting emergency safety flow/)).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: /112 डायल करें/ })).toHaveAttribute("href", "tel:112");
     } finally {
       vi.useRealTimers();
     }

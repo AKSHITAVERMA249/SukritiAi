@@ -265,7 +265,7 @@ class EscalationExecutor:
         alert.state = "notify_g1"
         if ordered:
             await self._notify_guardian(
-                alert, ordered[0], "notify_g1", ["whatsapp"], summary
+                alert, ordered[0], "notify_g1", ["push", "whatsapp"], summary
             )
         alert.next_action_at = (
             (now + timedelta(seconds=cfg.s2_retry_seconds)).isoformat().replace("+00:00", "Z")
