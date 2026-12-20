@@ -1,19 +1,32 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
+import { getSupabaseClient, isSupabaseConfigured } from "../lib/supabase";
 
 export function LoginPage() {
-  const { requestOtp, verifyOtp, members, switchDemoUser, demoMode } = useAuth();
+  const { requestOtp, verifyOtp, members, switchDemoUser, refreshLiveMembership } = useAuth();
   const navigate = useNavigate();
-  const [contact, setContact] = useState("akshita@example.com");
+  const liveMode = isSupabaseConfigured();
+  const [contact, setContact] = useState(liveMode ? "" : "akshita@example.com");
   const [otp, setOtp] = useState("");
   const [otpSent, setOtpSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
 
-  const handleRequestOtp = (e: FormEvent) => {
+  const handleRequestOtp = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (liveMode) {
+      const client = getSupabaseClient();
+      if (!client) { setError("Live sign-in is not configured."); return; }
+      const { error: authError } = await client.auth.signInWithOtp({
+        email: contact.trim().toLowerCase(), options: { shouldCreateUser: true }
+      });
+      if (authError) { setError(authError.message); return; }
+      setOtpSent(true);
+      setInfo("A one-time sign-in code has been sent to your email.");
+      return;
+    }
     const res = requestOtp(contact);
     if (res.sent) {
       setOtpSent(true);
@@ -21,9 +34,20 @@ export function LoginPage() {
     }
   };
 
-  const handleVerifyOtp = (e: FormEvent) => {
+  const handleVerifyOtp = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (liveMode) {
+      const client = getSupabaseClient();
+      if (!client) { setError("Live sign-in is not configured."); return; }
+      const { error: authError } = await client.auth.verifyOtp({
+        email: contact.trim().toLowerCase(), token: otp.trim(), type: "email"
+      });
+      if (authError) { setError(authError.message); return; }
+      await refreshLiveMembership();
+      navigate("/guardian");
+      return;
+    }
     const res = verifyOtp(contact, otp);
     if (!res.ok) {
       setError(res.error ?? "Login failed");
@@ -53,7 +77,7 @@ export function LoginPage() {
                 value={contact}
                 onChange={(e) => setContact(e.target.value)}
                 className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-stone-900"
-                placeholder="name@example.com or +919876543210"
+                placeholder={liveMode ? "guardian@example.com" : "name@example.com"}
               />
             </label>
             <button
@@ -66,14 +90,14 @@ export function LoginPage() {
         ) : (
           <form onSubmit={handleVerifyOtp} className="space-y-4">
             <label className="block">
-              <span className="text-sm font-medium text-stone-700">Enter 6-digit OTP</span>
+              <span className="text-sm font-medium text-stone-700">Enter the one-time code from your email</span>
               <input
                 type="text"
                 required
                 value={otp}
                 onChange={(e) => setOtp(e.target.value)}
                 className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-stone-900"
-                placeholder="123456"
+                placeholder="8-digit code"
               />
             </label>
             <button
@@ -92,7 +116,7 @@ export function LoginPage() {
           </p>
         )}
 
-        {demoMode && (
+        {!liveMode && (
           <div className="pt-4 border-t border-stone-200 space-y-2">
             <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">
               Demo Quick Switch (DEMO=1)

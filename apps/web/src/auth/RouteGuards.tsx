@@ -4,7 +4,8 @@ import { hasMinRole, type GuardianRole } from "@smriti/shared";
 import { useAuth } from "./AuthContext";
 
 export function RequireGuardianAuth({ children }: { children: ReactNode }) {
-  const { currentUser } = useAuth();
+  const { currentUser, authReady } = useAuth();
+  if (!authReady) return <main className="min-h-screen grid place-items-center">Loading guardian account…</main>;
   if (!currentUser) {
     return <Navigate to="/login" replace />;
   }
@@ -45,7 +46,8 @@ export function RequireGuardianRole({
 }
 
 export function RequireElderDevice({ children }: { children: ReactNode }) {
-  const { activeDeviceSession } = useAuth();
+  const { activeDeviceSession, authReady } = useAuth();
+  if (!authReady) return <main className="min-h-screen grid place-items-center">Connecting this phone…</main>;
   if (!activeDeviceSession) {
     return (
       <main className="min-h-screen flex flex-col items-center justify-center p-6 text-center bg-amber-50 text-stone-900">

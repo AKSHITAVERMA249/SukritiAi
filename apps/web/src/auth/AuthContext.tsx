@@ -19,6 +19,8 @@ import {
   type GuardianRole,
   type InviteMemberInput
 } from "@smriti/shared";
+import type { User } from "@supabase/supabase-js";
+import { getSupabaseClient } from "../lib/supabase";
 
 const STORAGE_KEY = "smriti_auth_state_v1";
 const DEMO_ELDER_ID = "20000000-0000-0000-0000-000000000001";
@@ -95,6 +97,9 @@ function generateId(prefix: string): string {
 export interface AuthContextValue {
   elderId: string;
   demoMode: boolean;
+  liveMode: boolean;
+  authReady: boolean;
+  refreshLiveMembership: () => Promise<void>;
   currentUser: GuardianMember | null;
   currentRole: GuardianRole | null;
   activeDeviceSession: DeviceSessionRecord | null;
@@ -134,6 +139,8 @@ export function AuthProvider({
   initialDeviceSessionId,
   persist = true
 }: AuthProviderProps) {
+  const supabase = getSupabaseClient();
+  const liveMode = Boolean(supabase);
   const [state, setState] = useState<StoredAuthState>(() => {
     const fallback = makeInitialState(clock);
     if (persist && typeof window !== "undefined") {
@@ -161,13 +168,89 @@ export function AuthProvider({
     }
     return {
       ...fallback,
-      currentUserId: initialUserId !== undefined ? initialUserId : fallback.currentUserId,
+      currentUserId: initialUserId !== undefined ? initialUserId : liveMode ? null : fallback.currentUserId,
       activeDeviceSessionId:
         initialDeviceSessionId !== undefined
           ? initialDeviceSessionId
           : fallback.activeDeviceSessionId
     };
   });
+
+  const [liveAuthUser, setLiveAuthUser] = useState<User | null>(null);
+  const [liveMember, setLiveMember] = useState<GuardianMember | null>(null);
+  const [liveElderId, setLiveElderId] = useState<string | null>(null);
+  const [authReady, setAuthReady] = useState(!liveMode);
+  const [pairedDevice, setPairedDevice] = useState<DeviceSessionRecord | null>(() => {
+    if (typeof window === "undefined") return null;
+    try { return JSON.parse(localStorage.getItem("sukriti.paired_device.v1") ?? "null") as DeviceSessionRecord | null; }
+    catch { return null; }
+  });
+
+  const refreshLiveMembership = useCallback(async () => {
+    if (!supabase) return;
+    const { data: { user } } = await supabase.auth.getUser();
+    setLiveAuthUser(user);
+    if (!user) {
+      setLiveMember(null);
+      setLiveElderId(null);
+      setAuthReady(true);
+      return;
+    }
+    const { data } = await supabase
+      .from("elder_guardians")
+      .select("id, elder_id, role, relation, escalation_order, created_at, elders(display_name)")
+      .eq("user_id", user.id)
+      .order("created_at", { ascending: true })
+      .limit(1)
+      .maybeSingle();
+    const row = data as unknown as {
+      id: string; elder_id: string; role: GuardianRole; relation: string | null;
+      escalation_order: number; created_at: string; elders?: { display_name?: string } | null;
+    } | null;
+    if (row) {
+      const profile = await supabase.from("profiles").select("full_name, email, phone").eq("user_id", user.id).maybeSingle();
+      const p = profile.data as { full_name?: string; email?: string | null; phone?: string | null } | null;
+      setLiveMember({
+        id: row.id, elderId: row.elder_id, userId: user.id,
+        fullName: p?.full_name || user.user_metadata.full_name || user.email || "Guardian",
+        emailOrPhone: p?.email || p?.phone || user.email || user.phone || "",
+        relation: row.relation || "Guardian", role: row.role,
+        escalationOrder: row.escalation_order, createdAt: row.created_at
+      });
+      setLiveElderId(row.elder_id);
+    } else {
+      setLiveMember(null);
+      setLiveElderId(null);
+    }
+    setAuthReady(true);
+  }, [supabase]);
+
+  useEffect(() => {
+    if (!supabase) return;
+    let active = true;
+    void refreshLiveMembership().then(() => { if (active) setAuthReady(true); });
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(() => {
+      setAuthReady(false);
+      queueMicrotask(() => { if (active) void refreshLiveMembership(); });
+    });
+    const paired = () => {
+      try { setPairedDevice(JSON.parse(localStorage.getItem("sukriti.paired_device.v1") ?? "null") as DeviceSessionRecord | null); }
+      catch { setPairedDevice(null); }
+    };
+    window.addEventListener("devicePaired", paired);
+    if (pairedDevice?.pairingToken) {
+      void supabase.rpc("get_elder_device_setup", { p_device_token: pairedDevice.pairingToken })
+        .then(({ data, error }) => {
+          if (!active) return;
+          const result = data as { elder_id?: string; device_session_id?: string } | null;
+          if (error || !result?.elder_id || result.elder_id !== pairedDevice.elderId) {
+            localStorage.removeItem("sukriti.paired_device.v1");
+            setPairedDevice(null);
+          }
+        });
+    }
+    return () => { active = false; subscription.unsubscribe(); window.removeEventListener("devicePaired", paired); };
+  }, [pairedDevice, refreshLiveMembership, supabase]);
 
   const [pendingOtp, setPendingOtp] = useState<{ contact: string; code: string } | null>(null);
 
@@ -213,19 +296,32 @@ export function AuthProvider({
     return () => ch.close();
   }, [persist]);
 
-  const currentUser = useMemo(
-    () => state.members.find((m) => m.userId === state.currentUserId) ?? null,
-    [state.members, state.currentUserId]
+  const currentUser = useMemo<GuardianMember | null>(
+    () => {
+      if (!liveMode) return state.members.find((m) => m.userId === state.currentUserId) ?? null;
+      if (!liveAuthUser) return null;
+      if (liveMember) return liveMember;
+      return {
+        id: `member-${liveAuthUser.id}`, elderId: "", userId: liveAuthUser.id,
+        fullName: liveAuthUser.user_metadata.full_name || liveAuthUser.email || "Guardian",
+        emailOrPhone: liveAuthUser.email || liveAuthUser.phone || "",
+        relation: "Owner", role: "owner", escalationOrder: 1,
+        createdAt: liveAuthUser.created_at
+      };
+    },
+    [liveAuthUser, liveMember, liveMode, state.members, state.currentUserId]
   );
 
   const currentRole = currentUser?.role ?? null;
 
-  const activeDeviceSession = useMemo(
-    () =>
-      state.deviceSessions.find(
+  const activeDeviceSession = useMemo<DeviceSessionRecord | null>(
+    () => {
+      if (liveMode) return !liveAuthUser ? pairedDevice : null;
+      return state.deviceSessions.find(
         (s) => s.id === state.activeDeviceSessionId && s.revokedAt === null
-      ) ?? null,
-    [state.deviceSessions, state.activeDeviceSessionId]
+      ) ?? null;
+    },
+    [liveAuthUser, liveMode, pairedDevice, state.deviceSessions, state.activeDeviceSessionId]
   );
 
   const requestOtp = useCallback((emailOrPhone: string) => {
@@ -263,8 +359,12 @@ export function AuthProvider({
   );
 
   const signOutGuardian = useCallback(() => {
+    if (supabase) {
+      void supabase.auth.signOut();
+      return;
+    }
     commit((prev) => ({ ...prev, currentUserId: null }));
-  }, [commit]);
+  }, [commit, supabase]);
 
   const inviteMember = useCallback(
     (input: InviteMemberInput) => {
@@ -463,8 +563,11 @@ export function AuthProvider({
   );
 
   const value: AuthContextValue = {
-    elderId: DEMO_ELDER_ID,
-    demoMode: true,
+    elderId: liveMode ? (liveAuthUser ? liveElderId ?? "" : pairedDevice?.elderId ?? "") : DEMO_ELDER_ID,
+    demoMode: !liveMode,
+    liveMode,
+    authReady,
+    refreshLiveMembership,
     currentUser,
     currentRole,
     activeDeviceSession,

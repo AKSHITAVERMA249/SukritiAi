@@ -43,6 +43,7 @@ export default function App() {
         <Route path="/" element={<Landing />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/demo" element={<DemoPanel />} />
+        <Route path="/elder/pair" element={<ElderPairPage />} />
         <Route path="/elder/pair/:token" element={<ElderPairPage />} />
         <Route path="/elder/*" element={<ElderShell />} />
         <Route path="/guardian/*" element={<GuardianShell />} />

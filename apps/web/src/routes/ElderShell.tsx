@@ -13,6 +13,7 @@ import {
   type ReminderState
 } from "@smriti/shared";
 import { RequireElderDevice } from "../auth/RouteGuards";
+import { useAuth } from "../auth/AuthContext";
 
 interface BrowserSpeechRecognition {
   lang: string;
@@ -439,6 +440,7 @@ function ElderConversationScreen({
 }
 
 export function ElderShell() {
+  const { elderId } = useAuth();
   const data = useRoom();
   const setup = useSetup();
   const navigate = useNavigate();
@@ -714,7 +716,7 @@ export function ElderShell() {
         headers: { "Content-Type": "application/json" },
         signal: AbortSignal.timeout(12000),
         body: JSON.stringify({
-          elder_id: "20000000-0000-0000-0000-000000000001",
+          elder_id: elderId,
           trigger: "sos",
           text: "Elder pressed the SOS button",
           guardian_contacts: setup?.guardian_contacts ?? [],
@@ -746,7 +748,7 @@ export function ElderShell() {
           headers: { "Content-Type": "application/json", ...memoryHeaders() },
           signal: AbortSignal.timeout(23000),
           body: JSON.stringify({
-            elder_id: "20000000-0000-0000-0000-000000000001",
+            elder_id: elderId,
             trigger: "elder_utterance",
             text,
             locale: "hi",

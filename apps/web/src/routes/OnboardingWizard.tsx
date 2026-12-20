@@ -10,6 +10,7 @@ import {
   type OnboardingMedicine
 } from "@smriti/shared";
 import { useAuth } from "../auth/AuthContext";
+import { getSupabaseClient, isSupabaseConfigured } from "../lib/supabase";
 
 const DRAFT_KEY = "smriti_onboarding_draft_v1";
 
@@ -55,7 +56,7 @@ const LABELS = {
 } as const;
 
 export function OnboardingWizard({ persist = true, initial, onPrivateSave }: { persist?: boolean; initial?: OnboardingDraft | undefined; onPrivateSave?:(draft:OnboardingDraft)=>void }) {
-  const { elderId } = useAuth();
+  const { elderId, refreshLiveMembership } = useAuth();
   const [lang, setLang] = useState<"en" | "hi">("en");
   const t = LABELS[lang];
 
@@ -76,6 +77,7 @@ export function OnboardingWizard({ persist = true, initial, onPrivateSave }: { p
 
   const [error, setError] = useState<string | null>(null);
   const [completionMessage, setCompletionMessage] = useState<string | null>(null);
+  const [pairUrl, setPairUrl] = useState<string | null>(null);
 
   useEffect(() => {
     if (persist && typeof window !== "undefined") {
@@ -96,9 +98,10 @@ export function OnboardingWizard({ persist = true, initial, onPrivateSave }: { p
     }));
   };
 
-  const handleComplete = () => {
+  const handleComplete = async () => {
     setError(null);
     setCompletionMessage(null);
+    setPairUrl(null);
     try {
       const clock = new SystemClock();
       const bundle = buildOnboardingCompletionBundle(elderId, draft, clock.nowIsoUtc());
@@ -107,6 +110,29 @@ export function OnboardingWizard({ persist = true, initial, onPrivateSave }: { p
         setDraft(completed);
         setCompletionMessage("Profile ready to save to private care memory.");
         onPrivateSave(completed);
+        return;
+      }
+      if (isSupabaseConfigured()) {
+        const client = getSupabaseClient();
+        if (!client) throw new Error("Live database is not available.");
+        const { data: { user } } = await client.auth.getUser();
+        if (!user) throw new Error("Sign in to the guardian account before onboarding.");
+        const bytes = crypto.getRandomValues(new Uint8Array(32));
+        const token = btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+        const { data, error: saveError } = await client.rpc("complete_elder_onboarding", {
+          p_draft: draft,
+          p_pair_token: token,
+          p_device_label: "Elder phone"
+        });
+        if (saveError) throw new Error(saveError.message);
+        const result = data as { elder_id?: string } | null;
+        if (!result?.elder_id) throw new Error("The elder profile was not created.");
+        const pairLink = `${window.location.origin}/elder/pair#${token}`;
+        setPairUrl(pairLink);
+        const completed = { ...draft, profileVersion: bundle.profileVersion, completedAt: clock.nowIsoUtc() };
+        setDraft(completed);
+        setCompletionMessage("Elder profile saved securely. Share the pairing link with the elder phone within 24 hours.");
+        await refreshLiveMembership();
         return;
       }
       if (persist) saveSetup(draft);
@@ -188,6 +214,14 @@ export function OnboardingWizard({ persist = true, initial, onPrivateSave }: { p
         <p className="rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 p-3 text-sm">
           {completionMessage} <a className="underline" href="/guardian/memory">Save to private care memory</a>
         </p>
+      )}
+      {pairUrl && (
+        <section className="rounded-xl border border-teal-300 bg-teal-50 p-4 space-y-2">
+          <h3 className="font-semibold text-teal-950">Connect the elder phone</h3>
+          <p className="text-sm text-teal-900">Share this link to the elder’s phone. It expires in 24 hours and does not sign the elder into the guardian account.</p>
+          <input readOnly aria-label="Elder phone pairing link" value={pairUrl} className="w-full rounded-lg border bg-white p-2 text-xs" />
+          <button type="button" onClick={() => void navigator.clipboard.writeText(pairUrl)} className="min-h-11 rounded-lg bg-teal-800 px-4 text-white font-semibold">Copy pairing link</button>
+        </section>
       )}
 
       <section className="rounded-xl border border-stone-200 bg-white p-5 space-y-4">

@@ -2,7 +2,7 @@ import { MemoryPanel } from "./MemoryPanel";
 import { useSetup } from "../lib/demoProfile";
 import { send, useRoom } from "../lib/rehearsal";
 import { useCallback, useEffect, useState } from "react";
-import { Link, Route, Routes, useLocation } from "react-router-dom";
+import { Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import {
   canEditCareSetup,
   canViewAlerts,
@@ -265,7 +265,7 @@ function GuardianOverview({
 }
 
 export function GuardianShell() {
-  const { currentUser, currentRole, elderId, signOutGuardian } = useAuth();
+  const { currentUser, currentRole, elderId, signOutGuardian, liveMode } = useAuth();
   const location = useLocation();
   const [ackError, setAckError] = useState(false);
   const data = useRoom();
@@ -323,7 +323,7 @@ export function GuardianShell() {
                 supabaseReady ? "bg-emerald-100 text-emerald-900" : "bg-stone-200 text-stone-700"
               }`}
             >
-              {supabaseReady ? "Demo session · Database configured" : "Demo · " + data.connection}
+              {liveMode ? "Live dashboard · Connected" : "Demo · " + data.connection}
             </span>
             <span className="px-2.5 py-1 rounded-full bg-teal-50 text-teal-900 font-medium">
               {currentUser?.fullName} · {currentRole}
@@ -401,7 +401,9 @@ export function GuardianShell() {
             <Route path="memory" element={<MemoryPanel/>}/>
             <Route
               index
-              element={<GuardianOverview key={String(supabaseReady)} demo={!supabaseReady} snapshot={snapshot} onRefresh={() => void refreshLive()} />}
+              element={liveMode && currentUser && !elderId
+                ? <Navigate to="/guardian/onboarding" replace />
+                : <GuardianOverview key={String(supabaseReady)} demo={!supabaseReady} snapshot={snapshot} onRefresh={() => void refreshLive()} />}
             />
             <Route
               path="alerts"
