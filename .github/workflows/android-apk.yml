@@ -1,0 +1,65 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/web/**"
+      - "packages/shared/**"
+      - ".github/workflows/android-apk.yml"
+  workflow_dispatch:
+
+jobs:
+  android-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android SDK 35 platform and build-tools
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Cache Vosk Hindi voice dependencies
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/sukriti-voice-deps
+          key: sukriti-voice-deps-v1
+
+      - name: Install dependencies and build web bundle
+        env:
+          VITE_AGENTS_BASE_URL: https://sukritiai.vercel.app/api
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          pnpm install --frozen-lockfile=false
+          pnpm --filter @smriti/shared build
+          pnpm --filter @smriti/web build
+
+      - name: Build signed test APK
+        env:
+          TEST_KEY: ${{ runner.temp }}/sukriti-test.keystore
+          VOICE_DEPS: ${{ runner.temp }}/sukriti-voice-deps
+        run: |
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
+          export BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          bash apps/web/android/build-test.sh
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sukriti-Saathi-test-apk
+          path: apps/web/android/app/build/Sukriti-Saathi-test.apk
+          retention-days: 30
