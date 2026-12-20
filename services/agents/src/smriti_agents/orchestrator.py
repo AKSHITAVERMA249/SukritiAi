@@ -85,7 +85,10 @@ def route_deterministic_trigger(trigger: TriggerType) -> RouteDecision | None:
 
 def _rule_intent_fallback(text: str) -> RouteDecision:
     low = text.lower()
-    if any(k in low for k in ("dawai", "goli", "medicine", "pill", "tablet", "paani", "khana")):
+    if any(
+        k in low
+        for k in ("dawai", "goli", "medicine", "pill", "tablet", "दवाई", "दवा", "गोली")
+    ):
         if any(k in low for k in ("khatam", "stock", "restock", "kharid", "order", "refill")):
             return RouteDecision(
                 agent="restock", confidence=0.8, reason="stock_keyword", deterministic=True
@@ -100,6 +103,28 @@ def _rule_intent_fallback(text: str) -> RouteDecision:
     return RouteDecision(
         agent="saathi", confidence=0.6, reason="unknown_fallback", deterministic=True
     )
+
+
+def _parse_recent_dialogue(recent: object) -> list[dict[str, str]]:
+    if not isinstance(recent, list):
+        return []
+    turns: list[dict[str, str]] = []
+    for line in recent[-10:]:
+        if not isinstance(line, str):
+            continue
+        cleaned = line.strip()[:400]
+        if not cleaned:
+            continue
+        low = cleaned.lower()
+        if low.startswith(("elder:", "user:")):
+            content = cleaned.split(":", 1)[1].strip()
+            if content:
+                turns.append({"role": "user", "content": content})
+        elif low.startswith(("saathi:", "sukriti:", "assistant:")):
+            content = cleaned.split(":", 1)[1].strip()
+            if content:
+                turns.append({"role": "assistant", "content": content})
+    return turns
 
 
 def _enforce_tool_allowlist(agent: AgentName, tool_name: str, used: int) -> None:
@@ -191,6 +216,42 @@ class Orchestrator:
             )
         except (AdapterError, TimeoutError, ValueError, KeyError, IndexError):
             return _rule_intent_fallback(state.text)
+
+    async def _generate_saathi_reply(
+        self, state: GraphState, memory: DeviceMemory | None = None
+    ) -> str:
+        # Only the current utterance drives safety classification and routing.
+        history = _parse_recent_dialogue(state.routine_now.get("recent_dialogue"))
+        message = state.text
+        if memory:
+            context = await memory.context(state.text)
+            if context:
+                message = json.dumps(
+                    {"conversation": state.text, "private_context": context}, ensure_ascii=False
+                )
+        try:
+            resp = await asyncio.wait_for(
+                self._llm.generate(
+                    LLMRequest(
+                        system_prompt=self._saathi_prompt,
+                        user_message=message,
+                        locale=state.locale,
+                        timeout_s=LLM_TIMEOUT_SECONDS,
+                        history=history,
+                    )
+                ),
+                timeout=LLM_TIMEOUT_SECONDS,
+            )
+            reply = resp.text.strip()
+            if not reply:
+                raise ValueError("empty_llm_reply")
+            return reply
+        except (AdapterError, TimeoutError, KeyError, ValueError, IndexError):
+            return check_saathi_guardrail(state.text) or (
+                "नमस्ते! मैं साथी हूँ। आज आपका दिन कैसा रहा?"
+                if re.search(r"namaste|नमस्ते|hello", state.text, re.I)
+                else "अभी बातचीत की सेवा उपलब्ध नहीं है। कृपया थोड़ी देर बाद प्रयास करें।"
+            )
 
     async def run(
         self,
@@ -307,7 +368,11 @@ class Orchestrator:
                     payload={"raw_text_stored": False},
                 )
             )
-            state.reply_text = ""
+            state.reply_text = (
+                ""
+                if state.trigger == "extension_signal"
+                else await self._generate_saathi_reply(state, memory)
+            )
         elif agent == "guardian":
             _enforce_tool_allowlist("guardian", "get_timeline", state.tool_calls_used)
             state.tool_calls_used += 1
@@ -316,40 +381,8 @@ class Orchestrator:
             )
             state.reply_text = "Timeline retrieved using read-only Guardian tools."
         else:
-            # Only the current utterance drives safety classification and routing.
-            recent = state.routine_now.get("recent_dialogue")
-            message = state.text
-            if isinstance(recent, list) and recent:
-                turns = [line[:400] for line in recent[-10:] if isinstance(line, str)]
-                message = json.dumps(
-                    {"recent_dialogue": turns, "current": state.text}, ensure_ascii=False
-                )
-            if memory:
-                context = await memory.context(state.text)
-                if context:
-                    message = json.dumps(
-                        {"conversation": message, "private_context": context}, ensure_ascii=False
-                    )
             # Saathi companion (safe fallback for unknown or injection-guarded inputs)
-            try:
-                resp = await asyncio.wait_for(
-                    self._llm.generate(
-                        LLMRequest(
-                            system_prompt=self._saathi_prompt,
-                            user_message=message,
-                            locale=state.locale,
-                            timeout_s=LLM_TIMEOUT_SECONDS,
-                        )
-                    ),
-                    timeout=LLM_TIMEOUT_SECONDS,
-                )
-                state.reply_text = resp.text
-            except (AdapterError, TimeoutError, KeyError, ValueError, IndexError):
-                state.reply_text = check_saathi_guardrail(state.text) or (
-                    "नमस्ते! मैं साथी हूँ। आज आपका दिन कैसा रहा?"
-                    if re.search(r"namaste|नमस्ते|hello", state.text, re.I)
-                    else "अभी बातचीत की सेवा उपलब्ध नहीं है। कृपया थोड़ी देर बाद प्रयास करें।"
-                )
+            state.reply_text = await self._generate_saathi_reply(state, memory)
 
         state.events.append(
             EventRecord(

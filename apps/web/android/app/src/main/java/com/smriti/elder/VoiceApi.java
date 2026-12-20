@@ -26,6 +26,7 @@ final class VoiceApi {
             c.setDoOutput(true);
             if(route.equals("orchestrate")) PrivateMemory.attach(context,c);
             c.setRequestProperty("Content-Type","application/json");
+            c.setRequestProperty("Accept","application/json");
             try(OutputStream out=c.getOutputStream()){out.write(data.put("locale","hi").toString().getBytes(StandardCharsets.UTF_8));}
             if(c.getResponseCode()!=200) throw new IOException("Voice service unavailable");
             try(BufferedReader in=new BufferedReader(new InputStreamReader(c.getInputStream(),StandardCharsets.UTF_8))){
@@ -42,7 +43,7 @@ final class VoiceApi {
            .putShort((short)2).putShort((short)16).putInt(0x61746164).putInt(pcm.length).put(pcm);
         JSONObject result=post("stt",new JSONObject().put("mime_type","audio/wav")
             .put("audio_base64",Base64.encodeToString(wav.array(),Base64.NO_WRAP)));
-        if("mock".equals(result.optString("provider"))) throw new IOException();
-        return result.getString("transcript").trim();
+        if("mock".equals(result.optString("provider"))) throw new IOException("STT unavailable");
+        return result.optString("transcript","").trim();
     }
 }

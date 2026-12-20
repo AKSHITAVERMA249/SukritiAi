@@ -104,12 +104,16 @@ class LiveLLMAdapter(LLMAdapter):
         )
         if not use_sarvam:
             _require_key("llm", self._s.llm_api_key)
+        messages: list[dict[str, str]] = [{"role": "system", "content": request.system_prompt}]
+        for turn in request.history[-10:]:
+            role = turn.get("role")
+            content = turn.get("content", "").strip()
+            if role in ("user", "assistant") and content:
+                messages.append({"role": role, "content": content})
+        messages.append({"role": "user", "content": request.user_message})
         payload: dict[str, object] = {
             "model": self._s.llm_model,
-            "messages": [
-                {"role": "system", "content": request.system_prompt},
-                {"role": "user", "content": request.user_message},
-            ],
+            "messages": messages,
         }
         url = self._s.llm_api_url
         headers = {"Authorization": f"Bearer {self._s.llm_api_key}"}
@@ -117,7 +121,7 @@ class LiveLLMAdapter(LLMAdapter):
             url = self._s.sarvam_api_url.rstrip("/") + "/v2/chat/completions"
             headers = {"api-subscription-key": self._s.sarvam_api_key}
             payload["model"] = "sarvam-105b-conversations"
-            payload["max_tokens"] = 256
+            payload["max_tokens"] = 350
         async with _use_client(self._client) as client:
             resp = await _post_with_retry(
                 client,
@@ -128,7 +132,10 @@ class LiveLLMAdapter(LLMAdapter):
                 timeout_s=request.timeout_s,
             )
         data = resp.json()
-        text = str(data["choices"][0]["message"]["content"])
+        raw_content = data["choices"][0]["message"].get("content")
+        text = raw_content.strip() if isinstance(raw_content, str) else ""
+        if not text:
+            raise AdapterError("llm", resp.status_code, "empty_response")
         return LLMResponse(text=text, provider="live-llm", mock=False)
 
 

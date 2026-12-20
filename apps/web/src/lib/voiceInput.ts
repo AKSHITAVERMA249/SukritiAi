@@ -13,10 +13,10 @@ function watchPause(stream: MediaStream, stop: () => void) {
     timer = window.setInterval(() => {
       meter.getFloatTimeDomainData(samples);
       const power = samples.reduce((sum, x) => sum + x*x, 0) / samples.length;
-      if (power > 0.0004) {
+      if (power > 0.00025) {
         voiced++;
         lastVoice = Date.now();
-      } else if (voiced >= 3 && Date.now() - lastVoice >= 1700) {
+      } else if (voiced >= 3 && Date.now() - lastVoice >= 2200) {
         stop();
       }
     }, 100);

@@ -226,3 +226,47 @@ def test_api_token_and_webhook_hmac_guards() -> None:
         headers={"Content-Type": "application/json", "X-Webhook-Signature": sig},
     )
     assert ok_wh.status_code == 200
+
+
+def test_live_llm_sends_history_and_rejects_empty_content() -> None:
+    captured: list[dict[str, object]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode())
+        captured.append(body)
+        if len(captured) == 1:
+            return httpx.Response(
+                200,
+                json={"choices": [{"message": {"content": "कश्मीर में डल झील प्रसिद्ध है।"}}]},
+            )
+        return httpx.Response(200, json={"choices": [{"message": {"content": None}}]})
+
+    async def run() -> None:
+        s = _settings()
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            adapter = LiveLLMAdapter(s, client)
+            res = await adapter.generate(
+                LLMRequest(
+                    system_prompt="sys",
+                    user_message="कश्मीर के बारे में बताओ",
+                    locale="hi",
+                    history=[
+                        {"role": "user", "content": "नमस्ते"},
+                        {"role": "assistant", "content": "नमस्ते अम्मा!"},
+                    ],
+                )
+            )
+            assert res.text == "कश्मीर में डल झील प्रसिद्ध है।"
+            assert captured[0]["messages"] == [
+                {"role": "system", "content": "sys"},
+                {"role": "user", "content": "नमस्ते"},
+                {"role": "assistant", "content": "नमस्ते अम्मा!"},
+                {"role": "user", "content": "कश्मीर के बारे में बताओ"},
+            ]
+            try:
+                await adapter.generate(LLMRequest(system_prompt="sys", user_message="hi"))
+                raise AssertionError("expected AdapterError")
+            except AdapterError as exc:
+                assert exc.reason == "empty_response"
+
+    asyncio.run(run())

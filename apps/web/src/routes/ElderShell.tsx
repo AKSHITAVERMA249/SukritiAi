@@ -6,11 +6,9 @@ import { android, syncDaily } from "../lib/android";
 import { useSetup } from "../lib/demoProfile";
 import { currentDose, send, startRehearsal, useRoom } from "../lib/rehearsal";
 import { CameraPreview } from "./CameraPreview";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import {
-  MockLLMAdapter,
-
   transitionReminderState,
   type ReminderState
 } from "@smriti/shared";
@@ -58,6 +56,27 @@ function blobToBase64(blob: Blob): Promise<string> {
   });
 }
 
+let activeTtsAudio: HTMLAudioElement | null = null;
+
+function stopActiveSpeech(): void {
+  if (activeTtsAudio) {
+    try {
+      activeTtsAudio.pause();
+      activeTtsAudio.src = "";
+    } catch {
+      // Ignore cleanup errors
+    }
+    activeTtsAudio = null;
+  }
+  if (typeof window !== "undefined" && "speechSynthesis" in window) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // Ignore TTS cancel errors
+    }
+  }
+}
+
 async function playSarvamTts(text: string): Promise<boolean> {
   try {
     const res = await fetch(`${getAgentsBaseUrl()}/tts`, {
@@ -69,7 +88,12 @@ async function playSarvamTts(text: string): Promise<boolean> {
     if (!res.ok) return false;
     const data = (await res.json()) as { audio_base64?: string; mime_type?: string; provider?: string };
     if (!data.audio_base64 || data.provider === "mock") return false;
+    stopActiveSpeech();
     const audio = new Audio(`data:${data.mime_type ?? "audio/wav"};base64,${data.audio_base64}`);
+    activeTtsAudio = audio;
+    audio.onended = () => {
+      if (activeTtsAudio === audio) activeTtsAudio = null;
+    };
     await audio.play();
     return true;
   } catch {
@@ -80,7 +104,7 @@ async function playSarvamTts(text: string): Promise<boolean> {
 function speakReply(text: string): void {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
   try {
-    window.speechSynthesis.cancel();
+    stopActiveSpeech();
     const utter = new SpeechSynthesisUtterance(text);
     utter.lang = "hi-IN";
     utter.rate = 0.95;
@@ -366,7 +390,6 @@ export function ElderShell() {
   const setup = useSetup();
   const navigate = useNavigate();
   const location = useLocation();
-  const llm = useMemo(() => new MockLLMAdapter(), []);
 
 
   const [reminderState, setReminderState] = useState<ReminderState>("sent");
@@ -603,6 +626,7 @@ export function ElderShell() {
   const handleUtterance = async (text: string) => {
     setTranscript(prev => [...prev, {role:"elder", text}]);
     let replyText = "";
+    let backendFailed = false;
     const agentsUrl = getAgentsBaseUrl();
     const emergency = /seene? mein dard|chest pain|सीने में दर्द|सांस नहीं आ|saans nahi aa/i.test(text)
       && !/dard nahi|दर्द नहीं|no chest pain/i.test(text);
@@ -614,6 +638,7 @@ export function ElderShell() {
       send("signal");
     }
     if (!emergency && agentsUrl && typeof fetch !== "undefined") {
+      setSttNotice(prev => prev?.startsWith("आपने कहा") ? prev : "जवाब तैयार हो रहा है…");
       try {
         const res = await fetch(`${agentsUrl.replace(/\/+$/, "")}/orchestrate`, {
           method: "POST",
@@ -633,25 +658,31 @@ export function ElderShell() {
             interrupted_by_safety?: boolean;
             safety_verdict?: { severity?: string };
           };
-          replyText = data.reply_text ?? "";
+          replyText = (data.reply_text ?? "").trim();
           if (data.interrupted_by_safety && data.safety_verdict?.severity === "S4") {
             send("symptom",undefined,true);
             setSosSent(true);
           } else if (data.interrupted_by_safety && data.safety_verdict?.severity === "S3") {
             send("urgent",undefined,true);
           }
+        } else {
+          backendFailed = true;
         }
       } catch {
-        // Backend offline -> fall back to local mock reply
+        backendFailed = true;
       }
+    } else if (!emergency) {
+      backendFailed = true;
     }
     if (!replyText) {
-      const reply = await llm.generate({
-        systemPrompt: "saathi",
-        userMessage: text,
-        locale: "hi"
-      });
-      replyText = reply.text;
+      if (backendFailed) {
+        replyText = "अभी बातचीत की सेवा से जवाब नहीं मिल सका। कृपया थोड़ी देर बाद फिर बोलें या अपना सवाल लिखें।";
+        setSttNotice(replyText);
+      } else {
+        replyText = "जी, मैं सुन रही हूँ। इस बारे में और क्या बात करना चाहते हैं?";
+      }
+    } else {
+      setSttNotice(prev => prev === "जवाब तैयार हो रहा है…" ? null : prev);
     }
     setLastReply(replyText);
     setTranscript(prev => [...prev, {role:"saathi", text:replyText}]);
@@ -660,6 +691,7 @@ export function ElderShell() {
   };
 
   const handleMicPress = async () => {
+    stopActiveSpeech();
     if (handsFree && android) {
       if (!camera) android.talk();
       return;

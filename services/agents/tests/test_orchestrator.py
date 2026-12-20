@@ -164,3 +164,63 @@ def test_safety_eval_meets_r7_7_targets() -> None:
     assert int(metrics["total"]) >= 150
     assert float(metrics["recall"]) >= 0.95, f"Recall too low: {metrics}"
     assert float(metrics["precision"]) >= 0.80, f"Precision too low: {metrics}"
+
+
+def test_normal_conversation_history_and_activity_reply() -> None:
+    import json
+
+    class RecordingLLM:
+        def __init__(self, router_agent: str = "activity") -> None:
+            self.router_agent = router_agent
+            self.requests: list[LLMRequest] = []
+
+        async def generate(self, request: LLMRequest) -> LLMResponse:
+            self.requests.append(request)
+            if "routing classifier" in request.system_prompt:
+                return LLMResponse(
+                    text=json.dumps(
+                        {"agent": self.router_agent, "confidence": 0.9, "reason": "test"}
+                    ),
+                    provider="fake",
+                    mock=False,
+                )
+            return LLMResponse(
+                text="कश्मीर बहुत सुंदर जगह है। वहाँ डल झील और बर्फ़ से ढके पहाड़ हैं।",
+                provider="fake",
+                mock=False,
+            )
+
+    async def run() -> None:
+        llm = RecordingLLM(router_agent="activity")
+        orch = Orchestrator(llm=llm, clock=FakeClock())
+        state = await orch.run(
+            elder_id="e1",
+            trigger="elder_utterance",
+            text="मुझे कश्मीर जाना है, कश्मीर के बारे में कुछ बताओ",
+            routine_now={
+                "recent_dialogue": [
+                    "elder: नमस्ते",
+                    "saathi: नमस्ते! आज क्या बात करनी है?",
+                ]
+            },
+        )
+        assert state.route.agent == "activity"
+        assert state.pending_actions[0].tool_name == "classify_signal"
+        assert state.reply_text == "कश्मीर बहुत सुंदर जगह है। वहाँ डल झील और बर्फ़ से ढके पहाड़ हैं।"
+        saathi_req = llm.requests[-1]
+        assert saathi_req.user_message == "मुझे कश्मीर जाना है, कश्मीर के बारे में कुछ बताओ"
+        assert saathi_req.history == [
+            {"role": "user", "content": "नमस्ते"},
+            {"role": "assistant", "content": "नमस्ते! आज क्या बात करनी है?"},
+        ]
+
+    asyncio.run(run())
+
+
+def test_travel_mentioning_food_or_water_routes_to_saathi() -> None:
+    from smriti_agents.orchestrator import _rule_intent_fallback
+
+    decision = _rule_intent_fallback("Kashmir ka khana aur Dal lake ka paani kaisa hai?")
+    assert decision.agent == "saathi"
+    assert _rule_intent_fallback("Meri dawai kab leni hai?").agent == "health"
+    assert _rule_intent_fallback("मेरी दवाई कब लेनी है?").agent == "health"

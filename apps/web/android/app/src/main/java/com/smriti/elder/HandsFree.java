@@ -8,6 +8,7 @@ import android.os.*;
 import android.util.Base64;
 import java.io.*;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.json.*;
 import org.vosk.Model;
 import org.vosk.Recognizer;
@@ -42,6 +43,7 @@ public final class HandsFree extends Service {
     private PowerManager.WakeLock lock;
     private int turn;
     private Recognizer keyword;
+    private volatile boolean aecActive;
     private final ArrayDeque<String> history=new ArrayDeque<>();
     private final short[] frame=new short[800];
     private final AudioAttributes speech=new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
@@ -117,7 +119,10 @@ public final class HandsFree extends Service {
                 AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,buffer);
             if(AcousticEchoCanceler.isAvailable()){
                 aec=AcousticEchoCanceler.create(mic.getAudioSessionId());
-                if(aec!=null) aec.setEnabled(true);
+                if(aec!=null){
+                    aec.setEnabled(true);
+                    aecActive=aec.getEnabled();
+                }
             }
             while(!stopped){
                 turn=generation;
@@ -127,10 +132,10 @@ public final class HandsFree extends Service {
                     Thread.sleep(200);continue;
                 }
                 try{
-                    history.clear();
                     String dose=requested;
                     requested="";
                     if(!dose.isEmpty() && SystemClock.elapsedRealtime()-requestedAt<8000){
+                        history.clear();
                         checkReport(model,dose);
                         continue;
                     }
@@ -142,9 +147,13 @@ public final class HandsFree extends Service {
                         if(heardWake(n)) break;
                     }
                     if(!requested.isEmpty()) continue;
+                    boolean wasManual=manual;
                     manual=false;
                     check();
-                    play(R.raw.hello,null);
+                    if(!wasManual){
+                        history.clear();
+                        play(R.raw.hello,null,false);
+                    }
                     converse();
                 }catch(InterruptedException ignored){
                     if(stopped) break;
@@ -190,26 +199,30 @@ public final class HandsFree extends Service {
         startMic();
         ByteArrayOutputStream pcm=new ByteArrayOutputStream();
         int voiced=0,quiet=0;
-        double floor=100;
-        for(int count=0;count<400;count++){
-            int n=read();
-            double power=0;
-            for(int j=0;j<n;j++){
-                power+=(double)frame[j]*frame[j];
-                pcm.write(frame[j]&255);pcm.write(frame[j]>>8);
+        double floor=80;
+        try{
+            for(int count=0;count<500;count++){
+                int n=read();
+                double power=0;
+                for(int j=0;j<n;j++){
+                    power+=(double)frame[j]*frame[j];
+                    pcm.write(frame[j]&255);pcm.write(frame[j]>>8);
+                }
+                double rms=Math.sqrt(power/n);
+                double threshold=Math.max(150,Math.min(floor,350)*2.2);
+                if(rms>threshold){voiced++;quiet=0;}
+                else {quiet++; if(voiced<3) floor=.95*floor+.05*rms;}
+                if(voiced>=3 && quiet>=44) break;
+                if(voiced<3 && count>=299) return null;
+                if(voiced==0 && count%10==9){
+                    byte[] tail=pcm.toByteArray();pcm.reset();
+                    pcm.write(tail,Math.max(0,tail.length-16000),Math.min(tail.length,16000));
+                }
             }
-            double rms=Math.sqrt(power/n);
-            if(rms>Math.max(220,floor*2.8)){voiced++;quiet=0;}
-            else {quiet++; if(voiced<3) floor=.95*floor+.05*rms;}
-            if(voiced>=4 && quiet>=33) break;
-            if(voiced<4 && count>=299) return null;
-            if(voiced==0 && count%10==9){
-                byte[] tail=pcm.toByteArray();pcm.reset();
-                pcm.write(tail,Math.max(0,tail.length-9600),Math.min(tail.length,9600));
-            }
+        }finally{
+            stopMic();
         }
-        stopMic();
-        return voiced<4?null:pcm.toByteArray();
+        return voiced<3?null:pcm.toByteArray();
     }
     private void checkReport(Model model,String dose) throws Exception {
         play(R.raw.confirm,null);
@@ -257,7 +270,10 @@ public final class HandsFree extends Service {
                 .put("routine_now",new JSONObject().put("recent_dialogue",new JSONArray(history))));
             check();
             if(unlocked && !PrivateMemory.open(this)) return;
-            String reply=result.getString("reply_text");
+            String reply=result.optString("reply_text","").trim();
+            if(reply.isEmpty()){
+                reply="जी, मैं सुन रही हूँ। इस बारे में और क्या बात करना चाहते हैं?";
+            }
             JSONObject safety=result.optJSONObject("safety_verdict");
             String level=safety==null?"":safety.optString("severity");
             if(result.optBoolean("interrupted_by_safety") && ("S4".equals(level)||"S3".equals(level))){
@@ -270,36 +286,71 @@ public final class HandsFree extends Service {
             JSONObject tts=api.post("tts",new JSONObject().put("text",reply));
             check();
             if(unlocked && !PrivateMemory.open(this)) return;
-            play(0,Base64.decode(tts.getString("audio_base64"),Base64.DEFAULT));
+            String audioB64=tts.optString("audio_base64","");
+            if(audioB64.isEmpty()) throw new IOException("Empty TTS audio");
+            play(0,Base64.decode(audioB64,Base64.DEFAULT),true);
         }
     }
     private void play(int resource,byte[] audio) throws Exception {
+        play(resource,audio,false);
+    }
+    private void play(int resource,byte[] audio,boolean allowBargeIn) throws Exception {
         check();
-        state("बोल रही हूँ • रोकने के लिए सुकृति बेटा कहें");
+        state(allowBargeIn && aecActive
+            ?"बोल रही हूँ • रोकने के लिए सुकृति बेटा कहें"
+            :"जवाब सुना रही हूँ…");
         MediaPlayer p=new MediaPlayer();
+        File temp=null;
+        boolean listeningForWake=false;
         try{
             p.setAudioAttributes(speech);
+            final AtomicBoolean finished=new AtomicBoolean(false);
+            p.setOnCompletionListener(mp->finished.set(true));
+            p.setOnErrorListener((mp,what,extra)->{finished.set(true);return true;});
             if(audio==null){
                 try(android.content.res.AssetFileDescriptor fd=getResources().openRawResourceFd(resource)){
                     p.setDataSource(fd.getFileDescriptor(),fd.getStartOffset(),fd.getLength());
                 }
             }else{
-                p.setDataSource(new MediaDataSource(){
-                    public int readAt(long pos,byte[] dst,int offset,int size){
-                        if(pos>=audio.length) return -1;
-                        int n=Math.min(size,audio.length-(int)pos);
-                        System.arraycopy(audio,(int)pos,dst,offset,n);return n;
+                temp=File.createTempFile("sukriti-tts-",".wav",getCacheDir());
+                try(FileOutputStream out=new FileOutputStream(temp)){
+                    out.write(audio);
+                }
+                p.setDataSource(temp.getAbsolutePath());
+            }
+            p.prepare();check();
+            int duration=p.getDuration();
+            long deadline=SystemClock.elapsedRealtime()+Math.max(4000,duration>0?duration+2500L:30000L);
+            if(allowBargeIn && aecActive){
+                try{
+                    startMic();
+                    keyword.reset();
+                    listeningForWake=true;
+                }catch(Exception ignored){
+                    stopMic();
+                }
+            }
+            p.start();
+            while(!finished.get() && SystemClock.elapsedRealtime()<deadline){
+                check();
+                if(listeningForWake){
+                    try{
+                        int n=mic.read(frame,0,frame.length);
+                        if(n>0 && heardWake(n)) break;
+                    }catch(Exception ignored){
+                        listeningForWake=false;
+                        stopMic();
                     }
-                    public long getSize(){return audio.length;}
-                    public void close(){}
-                });
+                }else{
+                    Thread.sleep(60);
+                }
             }
-            p.prepare();check();startMic();keyword.reset();p.start();
-            while(p.isPlaying()){
-                int n=read();
-                if(heardWake(n)) break;
-            }
-        }finally{p.release();stopMic();}
+            if(!finished.get() && p.isPlaying()) p.stop();
+        }finally{
+            p.release();
+            if(listeningForWake) stopMic();
+            if(temp!=null && temp.exists()) temp.delete();
+        }
         Thread.sleep(180);
     }
 }
