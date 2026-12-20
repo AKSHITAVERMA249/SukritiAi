@@ -165,7 +165,6 @@ public final class HandsFree extends Service {
                     manual=false;
                     check();
                     if(!wasManual){
-                        history.clear();
                         play(R.raw.hello,null,false);
                     }
                     converse();

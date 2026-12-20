@@ -125,7 +125,13 @@ function speakReply(text: string): void {
     stopActiveSpeech();
     const utter = new SpeechSynthesisUtterance(text);
     utter.lang = "hi-IN";
-    utter.rate = 0.95;
+    utter.rate = 0.96;
+    utter.pitch = 1.08;
+    const voices = window.speechSynthesis.getVoices?.() ?? [];
+    const femaleHi = voices.find(v =>
+      /hi/i.test(v.lang) && /female|kalpana|swara|heera|lekha|aditi|neerja/i.test(v.name)
+    );
+    if (femaleHi) utter.voice = femaleHi;
     window.speechSynthesis.speak(utter);
   } catch {
     // Ignore TTS errors on restricted browsers
@@ -484,8 +490,32 @@ export function ElderShell() {
   const [listening, setListening] = useState(false);
   const [sttNotice, setSttNotice] = useState<string | null>(null);
   const [showTranscript, setShowTranscript] = useState(true);
-  const [lastReply, setLastReply] = useState("Namaste! Main Saathi hoon. Boliye, kya madad karoon?");
-  const [transcript, setTranscript] = useState<Array<{ role: "elder" | "saathi"; text: string }>>([]);
+  const [lastReply, setLastReply] = useState("अरे नमस्ते अम्मा जी! मैं सुकृति हूँ। बताइए, आज क्या बात करें?");
+  const chatStorageKey = `sukriti.chat.${elderId}`;
+  const [transcript, setTranscript] = useState<Array<{ role: "elder" | "saathi"; text: string }>>(() => {
+    if (typeof window === "undefined") return [];
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(`sukriti.chat.${elderId}`) ?? "[]");
+      if (!Array.isArray(saved)) return [];
+      return saved
+        .filter(
+          (item): item is { role: "elder" | "saathi"; text: string } =>
+            item &&
+            (item.role === "elder" || item.role === "saathi") &&
+            typeof item.text === "string"
+        )
+        .slice(-20);
+    } catch {
+      return [];
+    }
+  });
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(chatStorageKey, JSON.stringify(transcript.slice(-20)));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [chatStorageKey, transcript]);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const micSession = useRef<AbortController | null>(null);
   const stopRecording = useRef<(() => void) | null>(null);
@@ -765,6 +795,7 @@ export function ElderShell() {
             guardian_contacts: setup?.guardian_contacts ?? [],
             routine_now: {
               recent_dialogue: transcript.slice(-10).map(m => m.role + ": " + m.text),
+              ...(setup?.name ? { elder_name: setup.name } : {}),
               ...(setup?.medicines?.length
                 ? { medicines: setup.medicines.slice(0, 10).map(m => ({ label: m.label, times: m.times })) }
                 : {})

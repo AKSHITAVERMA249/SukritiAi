@@ -254,6 +254,9 @@ class Orchestrator:
         # Only the current utterance drives safety classification and routing.
         history = _parse_recent_dialogue(state.routine_now.get("recent_dialogue"))
         extra: dict[str, object] = {}
+        elder_name = state.routine_now.get("elder_name")
+        if isinstance(elder_name, str) and elder_name.strip():
+            extra["elder_name"] = elder_name.strip()[:60]
         meds = state.routine_now.get("medicines")
         if isinstance(meds, list) and meds:
             clean_meds = [

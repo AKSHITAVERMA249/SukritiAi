@@ -260,7 +260,8 @@ class LiveSttTtsAdapter(SttTtsAdapter):
                 json_body={
                     "text": text,
                     "target_language_code": lang_code,
-                    "speaker": "shubh",
+                    "speaker": "ritu",
+                    "pace": 0.98,
                     "model": "bulbul:v3",
                     "speech_sample_rate": 16000,
                     "output_audio_codec": "mp3",
