@@ -1,5 +1,6 @@
 -- Run in an isolated local database with the migrations and mock auth users.
 begin;
+select plan(1);
 do $$
 declare u uuid:=gen_random_uuid(); other_user uuid:=gen_random_uuid(); e uuid; c text; k text;
  one uuid:=gen_random_uuid(); incident uuid:=gen_random_uuid(); result jsonb; version int; pref uuid;
@@ -37,4 +38,6 @@ begin
  begin perform public.sukriti_device('status',k);raise exception 'token replay';
  exception when others then if sqlerrm<>'Device not paired' then raise;end if;end;
 end $$;
+select pass('private recall lifecycle checks passed');
+select * from finish();
 rollback;

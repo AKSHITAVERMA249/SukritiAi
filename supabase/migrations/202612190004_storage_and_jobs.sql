@@ -36,23 +36,18 @@ create policy storage_photos_owner_write on storage.objects
     and public.is_guardian(nullif(split_part(name, '/', 1), '')::uuid, 'owner')
   );
 
--- Retention purge function (R-6.11): removes expired clip rows & queues storage delete
+-- Retention purge function (R-6.11): removes expired clip metadata rows.
+-- Storage objects must be deleted via the Storage API (supabase.storage.from('clips').remove(...))
+-- because Supabase Storage forbids direct SQL DELETE on storage.objects (protect_delete trigger).
 create or replace function public.purge_expired_clips(p_now timestamptz default now())
 returns int
 language plpgsql
 security definer
-set search_path = public, storage
+set search_path = public
 as $$
 declare
   v_deleted int := 0;
 begin
-  -- Remove corresponding storage objects first (if present)
-  delete from storage.objects o
-  using public.media_clips mc
-  where o.bucket_id = 'clips'
-    and o.name = mc.storage_path
-    and mc.expires_at <= p_now;
-
   -- Delete expired media_clips metadata rows (intake_events.clip_id is ON DELETE SET NULL)
   with deleted as (
     delete from public.media_clips
