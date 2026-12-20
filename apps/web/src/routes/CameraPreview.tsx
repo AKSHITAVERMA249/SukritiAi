@@ -28,6 +28,7 @@ export function CameraPreview({ onClose, label, doseId }: CameraProps) {
   const [message, setMessage] = useState("कैमरा खुल रहा है…");
   const [result, setResult] = useState("");
   const resultRef = useRef("");
+  const lastUnclearGuideAt = useRef(0);
   const [readout, setReadout] = useState("");
   resultRef.current = result;
 
@@ -102,10 +103,10 @@ export function CameraPreview({ onClose, label, doseId }: CameraProps) {
       return () => controller.abort();
     }
     if (phase === "scan" && (!front || (faceLoaded && (enrolled || (allowFace && !faceSkipped))))) {
-      const first = window.setTimeout(() => void check(), front ? 1800 : 2200);
+      const first = window.setTimeout(() => void check(), front ? 1800 : 1500);
       const retry = window.setInterval(() => {
         if (!resultRef.current.startsWith("रुकिए")) void check();
-      }, front ? 7000 : 6500);
+      }, front ? 7000 : 5000);
       return () => { clearTimeout(first); clearInterval(retry); };
     }
   },[ready,front,enrolled,faceLoaded,faceSkipped,allowFace,phase,observeAttempt]);
@@ -160,12 +161,23 @@ export function CameraPreview({ onClose, label, doseId }: CameraProps) {
         } else if (check.result === "package_conflict") {
           guide("wrong");
           onClose();
-        } else if (check.result === "package_unclear") guide("unclear");
+        } else if (check.result === "package_unclear") {
+          const now = Date.now();
+          if (now - lastUnclearGuideAt.current >= 18000) {
+            lastUnclearGuideAt.current = now;
+            guide("unclear");
+          }
+        }
         setReadout(check.text);
+        const lowLight = check.brightness < 65;
         setResult({
           package_match:"नाम और मात्रा मिले • Label matches",
           package_conflict:"रुकिए। दवाई या मात्रा अलग है। परिवार से जाँच करवाएँ।",
-          package_unclear:"मिलान नहीं हुआ। नाम और मात्रा साफ़ दिखाएँ।"
+          package_unclear: lowLight
+            ? "रोशनी कम है। दवाई को थोड़ी रोशनी में दिखाएँ।"
+            : check.text
+              ? "नाम पढ़ रहे हैं… दवाई का नाम थोड़ा पास और स्थिर रखें।"
+              : "कोई साफ़ टेक्स्ट नहीं दिखा। लेबल वाला हिस्सा कैमरे के सामने रखें।"
         }[check.result]);
       }
     } catch {
@@ -182,7 +194,10 @@ export function CameraPreview({ onClose, label, doseId }: CameraProps) {
       <video autoPlay muted playsInline ref={video}
         className={`w-full max-h-[33vh] rounded-xl bg-stone-900 ${front ? "-scale-x-100" : ""}`} />
       <p aria-live="polite" className="font-bold text-teal-950">{result}</p>
-      {readout && <p className="break-words bg-stone-100 p-2">{readout}</p>}
+      {!front && phase === "scan" && (
+        <p className="text-base font-medium text-teal-900">खोज रहे हैं: {label}</p>
+      )}
+      {readout && <p className="break-words bg-stone-100 p-2 text-base">पढ़ा गया: {readout}</p>}
       {phase === "scan" && (!front || !enrolled) && (
         <p className="text-base text-stone-700">
           {front
@@ -193,7 +208,7 @@ export function CameraPreview({ onClose, label, doseId }: CameraProps) {
         </p>
       )}
       {phase === "scan" && (!front || enrolled) && !busy &&
-        /अधूरी|नहीं हो सकी|मिलान नहीं हुआ/.test(result) && (
+        /अधूरी|नहीं हो सकी|रोशनी कम|नाम पढ़ रहे हैं|कोई साफ़ टेक्स्ट नहीं/.test(result) && (
         <button className="w-full rounded-xl bg-teal-800 text-white p-4 font-bold"
           disabled={!ready} onClick={check}>
           दोबारा जाँचें • Retry scan

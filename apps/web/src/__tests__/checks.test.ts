@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { agrees } from "../lib/faceCheck";
-import { comparePackage } from "../lib/packageCheck";
+import { comparePackage, evaluateOcrResult } from "../lib/packageCheck";
 import { project, type Action } from "../lib/rehearsal";
 
 it("requires a single readable name and strength", () => {
@@ -44,4 +44,42 @@ it("only accepts a spoken report for an acknowledged dose with face, package and
   expect(check(...matched,"motion_seen","face_different","spoken_report").units).toBe(6);
   expect(check(...matched,"motion_seen","spoken_report","spoken_report").units).toBe(5);
   expect(check(...matched,"motion_seen","spoken_report").dose).toBe("self_reported");
+});
+
+it("handles OCR glyph noise, medicines saved without units, and noisy strip confidence", () => {
+  expect(comparePackage("Amlodipine 5 mg (BP)", "AMLODlPINE 5 mq", 92)).toBe("package_match");
+  expect(comparePackage("Metformin 500 mg", "METFORMIN 5OO mg", 92)).toBe("package_match");
+  expect(comparePackage("Dolo 650", "DOLO 650 Tablet", 90)).toBe("package_match");
+  expect(comparePackage("Dolo 650", "DOLO 500 Tablet", 90)).toBe("package_conflict");
+  expect(comparePackage("Dolo 650", "Crocin 650", 90)).toBe("package_unclear");
+
+  // Noisy background lowers page confidence to 48, but medicine name + strength words are high confidence.
+  const matched = evaluateOcrResult("Amlodipine 5 mg (BP)", {
+    text: "Batch AB12\nAMLODIPINE 5 mg\nNet Wt 10 g",
+    confidence: 48,
+    blocks: [{
+      paragraphs: [{
+        lines: [
+          { text: "Batch AB12", words: [{ text: "Batch", confidence: 30 }, { text: "AB12", confidence: 20 }] },
+          { text: "AMLODIPINE 5 mg", words: [{ text: "AMLODIPINE", confidence: 92 }, { text: "5", confidence: 90 }, { text: "mg", confidence: 88 }] },
+          { text: "Net Wt 10 g", words: [{ text: "Net", confidence: 35 }, { text: "Wt", confidence: 30 }, { text: "10", confidence: 55 }, { text: "g", confidence: 50 }] }
+        ]
+      }]
+    }]
+  });
+  expect(matched).toBe("package_match");
+
+  const conflict = evaluateOcrResult("Amlodipine 5 mg (BP)", {
+    text: "AMLODIPINE 10 mg\nNet Wt 10 g",
+    confidence: 48,
+    blocks: [{
+      paragraphs: [{
+        lines: [
+          { text: "AMLODIPINE 10 mg", words: [{ text: "AMLODIPINE", confidence: 92 }, { text: "10", confidence: 91 }, { text: "mg", confidence: 90 }] },
+          { text: "Net Wt 10 g", words: [{ text: "Net", confidence: 30 }, { text: "10", confidence: 40 }, { text: "g", confidence: 40 }] }
+        ]
+      }]
+    }]
+  });
+  expect(conflict).toBe("package_conflict");
 });

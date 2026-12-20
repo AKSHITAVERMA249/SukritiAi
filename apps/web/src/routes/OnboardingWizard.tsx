@@ -357,6 +357,16 @@ export function OnboardingWizard({ persist = true, initial, onPrivateSave }: { p
                     />
                   </label>
                   <label>
+                    <span className="font-medium">Strength (e.g. 5 mg)</span>
+                    <input
+                      aria-label={`Strength for ${med.name}`}
+                      placeholder="e.g. 5 mg, 500 mg"
+                      value={med.strength ?? ""}
+                      onChange={(e) => updateMedicine(idx, { strength: e.target.value })}
+                      className="mt-1 w-full rounded border border-stone-300 px-2.5 py-1.5"
+                    />
+                  </label>
+                  <label>
                     <span className="font-medium">Criticality</span>
                     <select
                       value={med.criticality}
