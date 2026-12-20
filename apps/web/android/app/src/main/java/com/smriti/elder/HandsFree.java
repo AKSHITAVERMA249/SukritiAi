@@ -233,9 +233,11 @@ public final class HandsFree extends Service {
             report.setWords(true);
             report.acceptWaveForm(pcm,pcm.length);
             JSONObject result=new JSONObject(report.getFinalResult());
-            if(!result.optString("text").matches("मैंने (दवाई|दवा) ले ली है")) return;
+            String text=result.optString("text").toLowerCase(Locale.ROOT)
+                .replaceAll("[।!,.?]","").trim();
+            if(!text.matches("(मैंने (दवाई|दवा) ले ली है|हाँ मैंने (दवाई|दवा) ले ली है|हां मैंने (दवाई|दवा) ले ली है|maine (dawai|dava|dawa) le li hai|haan maine (dawai|dava|dawa) le li hai)")) return;
             JSONArray words=result.getJSONArray("result");
-            if(words.length()!=5) return;
+            if(words.length()<5 || words.length()>7) return;
             for(int i=0;i<words.length();i++)
                 if(words.getJSONObject(i).optDouble("conf",0)<.70) return;
             check();

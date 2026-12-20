@@ -2,7 +2,7 @@ import {MemoryConsent} from "./MemoryConsent";
 import {memoryHeaders} from "../lib/memory";
 import { guide } from "../lib/intake";
 import { recordSpeech } from "../lib/voiceInput";
-import { android, syncDaily } from "../lib/android";
+import { alarmMedicines, android, syncDaily } from "../lib/android";
 import { useSetup } from "../lib/demoProfile";
 import { currentDose, send, startRehearsal, useRoom } from "../lib/rehearsal";
 import { CameraPreview } from "./CameraPreview";
@@ -163,19 +163,10 @@ function ElderHome({
 }) {
 
   const setup = useSetup();
-  const [enabled,setEnabled] = useState(android?.enabled());
-  useEffect(() => {
-    const refresh = () => setEnabled(android?.enabled());
-    window.addEventListener("focus",refresh);
-    return () => window.removeEventListener("focus",refresh);
-  },[]);
   const [secondsInput, setSecondsInput] = useState(5);
 
   return (
     <main className="my-6 space-y-5">
-      {android && <button className="w-full rounded-xl p-4 border-2 border-teal-800" onClick={() => android?.permissions()}>
-        {enabled ? "फ़ोन अलार्म चालू है • Alarm settings" : "अलार्म की अनुमति दें • Enable alarms"}
-      </button>}
       <section
         aria-label="Aaj ki dawai"
         className="rounded-2xl bg-white border-2 border-teal-700 p-6 shadow-sm space-y-3"
@@ -243,7 +234,7 @@ function ElderHome({
 
 function ElderReminderScreen({
   label, camera, closeCamera,
-  reminderState,
+  reminderState, step, total,
   onOpen,
   onAcknowledge
 }: {
@@ -253,6 +244,8 @@ function ElderReminderScreen({
   closeCamera: () => void;
   onOpen: () => void;
   onAcknowledge: () => void;
+  step: number;
+  total: number;
 }) {
   const data = useRoom();
   const setup = useSetup();
@@ -272,7 +265,7 @@ function ElderReminderScreen({
         aria-label="Medicine reminder"
         className="rounded-2xl bg-white border-2 border-amber-500 p-6 shadow-sm text-center space-y-4"
       >
-        <p className="text-lg font-semibold text-amber-900">डेमो • दवाई का समय</p>
+        <p className="text-lg font-semibold text-amber-900">दवाई {step} / {total}</p>
         <h2 className="text-3xl font-bold break-words">{label}</h2>
         {["self_reported","guardian_confirmed"].includes(data.dose) ? <p>दवाई दर्ज हो गई है।</p>
           : data.dose === "mismatch" ? <p>परिवार से संपर्क करें।</p>
@@ -289,10 +282,10 @@ function ElderReminderScreen({
         {data.verification.includes("Hand-to-mouth") && <p role="status">हाथ मुँह तक जाते देखा। दवाई ली है तो ही पुष्टि करें।</p>}
         {data.verification.includes("Motion unclear") && <p>कैमरे से पुष्टि नहीं हुई। दोबारा दवा न लें।</p>}
         {data.identity === "Face did not match" && <p role="alert">चेहरा नहीं मिला। परिवार से जाँच करवाएँ।</p>}
-        {reminderState === "acknowledged" && data.identity !== "Face did not match" && (
-          <button className="w-full min-h-14 text-xl font-bold text-teal-900 rounded-xl border-2 border-teal-800"
-            onClick={() => { closeCamera(); send("report", data.due); }}>मैंने दवाई ले ली है</button>
-        )}
+        {reminderState === "acknowledged" && data.identity !== "Face did not match" &&
+          <p role="status" className="rounded-xl bg-teal-50 p-4 font-semibold">
+            कैमरा हाथ की हरकत देखेगा। फिर सुकृति पूछेगी: “दवाई ले ली?” बोलकर जवाब दें।
+          </p>}
       </section>
       <Link to="/elder" className="block text-center text-lg text-teal-900 underline min-h-[48px]">
         Home par wapas jayein
@@ -431,6 +424,16 @@ export function ElderShell() {
   const [alarmCountdown, setAlarmCountdown] = useState<number | null>(null);
   const [alarmRinging, setAlarmRinging] = useState(false);
   const [activeAlarmLabel, setActiveAlarmLabel] = useState(setup?.medicines[0]?.label ?? "Amlodipine 5 mg (BP)");
+  const [activeMedicines, setActiveMedicines] = useState<string[]>([setup?.medicines[0]?.label ?? "Amlodipine 5 mg (BP)"]);
+  const [medicineIndex, setMedicineIndex] = useState(0);
+  const autoAdvancedDose = useRef("");
+  const chooseAlarm = (label: string) => {
+    const medicines = alarmMedicines(label);
+    setActiveMedicines(medicines.length ? medicines : [label]);
+    setMedicineIndex(0);
+    autoAdvancedDose.current = "";
+    setActiveAlarmLabel(medicines.join(" + ") || label);
+  };
   const schedule = JSON.stringify(setup?.medicines ?? []);
   useEffect(() => {
     if (!setup?.camera) closeCamera();
@@ -447,8 +450,8 @@ export function ElderShell() {
       const labels = setup?.medicines.filter(m => m.times.includes(time)).map(m => m.label);
       if (!labels?.length || localStorage.getItem("sukriti.lastDue") === now.slice(0,16)) return;
       localStorage.setItem("sukriti.lastDue", now.slice(0,16));
-      setActiveAlarmLabel(labels.join(" + "));
-      send("due");
+      chooseAlarm(JSON.stringify(labels));
+      send("due", labels[0]);
     }
     checkSchedule();
     const timer = window.setInterval(checkSchedule, 10000);
@@ -489,7 +492,7 @@ export function ElderShell() {
   };
 
   const triggerRingingAlarm = (label: string) => {
-    setActiveAlarmLabel(label);
+    chooseAlarm(label);
     setReminderState("sent");
     setAlarmRinging(true);
     closeCamera();
@@ -524,10 +527,23 @@ export function ElderShell() {
     setReminderState(data.dose);
   }, [data.dose, data.verification, closeCamera]);
 
+  useEffect(() => {
+    if (data.dose !== "self_reported" || medicineIndex >= activeMedicines.length - 1 ||
+        !data.due || autoAdvancedDose.current === data.due) return;
+    autoAdvancedDose.current = data.due;
+    const next = medicineIndex + 1;
+    window.setTimeout(() => {
+      setMedicineIndex(next);
+      send("due", activeMedicines[next]);
+      send("ack_dose", currentDose());
+      setCamera(setup?.camera !== false);
+    }, 0);
+  }, [data.dose, data.due, medicineIndex, activeMedicines, setup?.camera]);
+
   const startDemoAlarm = (seconds: number, label: string) => {
     if (alarmTickRef.current) window.clearInterval(alarmTickRef.current);
     stopAlarmLoop();
-    setActiveAlarmLabel(label);
+    chooseAlarm(label);
     setAlarmCountdown(seconds);
     if (android) {
       setAlarmCountdown(null);
@@ -554,7 +570,7 @@ export function ElderShell() {
           alarmTickRef.current = null;
         }
         setAlarmCountdown(null);
-        send("due");
+        send("due", activeMedicines[0]);
       } else {
         setAlarmCountdown(left);
       }
@@ -592,7 +608,7 @@ export function ElderShell() {
     stopAlarmLoop();
     if (alarmTickRef.current) window.clearInterval(alarmTickRef.current);
     setAlarmCountdown(null);
-    if (!data.due) send("due");
+    if (!data.due) send("due", activeMedicines[0]);
     send("ack_dose", currentDose());
     setCamera(setup?.camera !== false);
     setReminderState((prev) => transitionReminderState(prev, { type: "ACKNOWLEDGE" }).nextState);
@@ -602,10 +618,10 @@ export function ElderShell() {
     if (!android) return;
     const handleNative = (event: Event) => {
       const {label,ok} = (event as CustomEvent<{label:string;ok:boolean}>).detail;
-      if (label) setActiveAlarmLabel(label);
+      if (label) chooseAlarm(label);
       if (!nativeRinging.current) {
         nativeRinging.current = true;
-        send("due");
+        send("due", activeMedicines[0]);
       }
       if (ok) {
         nativeRinging.current = false;
@@ -958,9 +974,11 @@ export function ElderShell() {
             element={
               <ElderReminderScreen
                 reminderState={reminderState}
+                step={medicineIndex + 1}
+                total={activeMedicines.length}
                 camera={camera}
                 closeCamera={closeCamera}
-                label={activeAlarmLabel}
+                label={activeMedicines[medicineIndex] ?? activeAlarmLabel}
                 onOpen={handleOpenReminder}
                 onAcknowledge={handleAckReminder}
               />

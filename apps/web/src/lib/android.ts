@@ -30,7 +30,22 @@ export function syncDaily(medicines: {label:string; times:string[]}[]) {
   if (!android) return;
   const times: Record<string,string> = {};
   for (const med of medicines) {
-    for (const time of med.times) times[time] = [times[time],med.label].filter(Boolean).join(" + ");
+    for (const time of med.times) {
+      const labels = times[time] ? JSON.parse(times[time]!) as string[] : [];
+      if (!labels.includes(med.label)) labels.push(med.label);
+      times[time] = JSON.stringify(labels);
+    }
   }
   android.daily(JSON.stringify(times));
+}
+
+export function alarmMedicines(label: string): string[] {
+  try {
+    const parsed: unknown = JSON.parse(label);
+    if (Array.isArray(parsed)) {
+      const labels = parsed.filter((value): value is string => typeof value === "string" && !!value.trim());
+      if (labels.length) return labels;
+    }
+  } catch { /* Test alarms and older schedules store one plain label. */ }
+  return label.split(" + ").map(value => value.trim()).filter(Boolean);
 }

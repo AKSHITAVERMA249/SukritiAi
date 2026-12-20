@@ -16,20 +16,24 @@ export function CameraPreview({ onClose, label, doseId }: CameraProps) {
   const video = useRef<HTMLVideoElement>(null);
   const task = useRef<AbortController | null>(null);
   const setup = useSetup();
-  const allowFace = !setup || setup.face === true;
+  const allowFace = setup?.face === true;
   const [front, setFront] = useState(allowFace);
   const [phase,setPhase] = useState<"scan"|"observe">("scan");
-  const matched = useRef(false);
+  const [observeAttempt, setObserveAttempt] = useState(0);
   const [ready, setReady] = useState(false);
   const [enrolled, setEnrolled] = useState(false);
-  const [consent, setConsent] = useState(false);
+  const [faceLoaded, setFaceLoaded] = useState(false);
+  const [faceSkipped, setFaceSkipped] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("कैमरा खुल रहा है…");
   const [result, setResult] = useState("");
+  const resultRef = useRef("");
   const [readout, setReadout] = useState("");
+  resultRef.current = result;
 
   useEffect(() => {
-    void hasFace().then(setEnrolled).catch(() => setResult("Face storage unavailable"));
+    void hasFace().then(value => { setEnrolled(value); setFaceLoaded(true); })
+      .catch(() => { setResult("Face storage unavailable"); setFaceLoaded(true); });
     function close() {
       task.current?.abort();
       onClose();
@@ -81,22 +85,30 @@ export function CameraPreview({ onClose, label, doseId }: CameraProps) {
     if (phase === "observe" && front && video.current) {
       const controller = new AbortController();
       task.current = controller;
-      setMessage("चेहरा और हाथ दिखाएँ। लेने के बाद नीचे पुष्टि करें।");
-      setResult("कैमरा हाथ की हरकत देख रहा है।");
+      setMessage("चेहरा और हाथ दिखाएँ। दवाई लेते समय कैमरा हरकत देखेगा।");
+      setResult("कैमरा हरकत देख रहा है। इसके बाद बोलकर जवाब दें।");
       const finish = (seen:boolean) => {
         if (controller.signal.aborted) return;
         send(seen ? "motion_seen" : "motion_unclear",doseId);
-        onClose();
-        if (seen && matched.current) android?.requestReport(doseId);
+        if (seen) {
+          onClose();
+          android?.requestReport(doseId);
+        } else {
+          setResult("हरकत साफ़ नहीं दिखी। कैमरा चालू है—आराम से फिर कोशिश करें।");
+          window.setTimeout(() => setObserveAttempt(value => value + 1), 1800);
+        }
       };
       void observe(video.current,controller.signal).then(finish,()=>finish(false));
       return () => controller.abort();
     }
-    if (phase === "scan" && (!front || enrolled)) {
-      const timer = window.setTimeout(() => void check(), front ? 2500 : 4200);
-      return () => clearTimeout(timer);
+    if (phase === "scan" && (!front || (faceLoaded && (enrolled || (allowFace && !faceSkipped))))) {
+      const first = window.setTimeout(() => void check(), front ? 1800 : 2200);
+      const retry = window.setInterval(() => {
+        if (!resultRef.current.startsWith("रुकिए")) void check();
+      }, front ? 7000 : 6500);
+      return () => { clearTimeout(first); clearInterval(retry); };
     }
-  },[ready,front,enrolled,phase]);
+  },[ready,front,enrolled,faceLoaded,faceSkipped,allowFace,phase,observeAttempt]);
 
   async function check() {
     if (!video.current || busy || !ready || document.hidden) return;
@@ -109,7 +121,7 @@ export function CameraPreview({ onClose, label, doseId }: CameraProps) {
     setResult("जाँच जारी है…");
     try {
       if (front) {
-        if (!allowFace || (!enrolled && !consent)) return;
+        if (!allowFace) return;
         let previous = "";
         const decision = await scanFace(video.current,!enrolled, instruction => {
           setResult(instruction);
@@ -122,13 +134,11 @@ export function CameraPreview({ onClose, label, doseId }: CameraProps) {
         if (signal.aborted) return;
         if (decision === "enrolled") {
           setEnrolled(true);
-          setConsent(false);
           setResult("चेहरा सेव हुआ। अब जाँच करें।");
         } else if (decision === "retry") {
           setResult("जाँच अधूरी है। रोशनी में दोबारा कोशिश करें।");
         } else {
           send(decision,doseId);
-          matched.current = decision === "face_same";
           if (decision === "face_same") {
             setReady(false);
             setFront(false);
@@ -142,11 +152,9 @@ export function CameraPreview({ onClose, label, doseId }: CameraProps) {
         if (signal.aborted) return;
         send(check.result,doseId);
         if (check.result === "package_match") {
-          if (allowFace) {
-            setPhase("observe");
-            setReady(false);
-            setFront(true);
-          } else onClose();
+          setPhase("observe");
+          setReady(false);
+          setFront(true);
         } else if (check.result === "package_unclear") guide("unclear");
         setReadout(check.text);
         setResult({
@@ -171,15 +179,9 @@ export function CameraPreview({ onClose, label, doseId }: CameraProps) {
       <p aria-live="polite" className="font-bold text-teal-950">{result}</p>
       {readout && <p className="break-words bg-stone-100 p-2">{readout}</p>}
       {phase === "scan" && <>
-      {front && !enrolled && <label className="block text-left">
-        <input className="size-6 mr-2" type="checkbox" checked={consent} disabled={busy}
-          onChange={e => setConsent(e.target.checked)} />
-        मैं पहचान की जाँच के लिए इसी फ़ोन पर अपने चेहरे का कोड सेव करने की अनुमति देता/देती हूँ। इसे कभी भी मिटा सकते हैं।
-      </label>}
-      <button className="w-full rounded-xl bg-teal-800 text-white p-4 font-bold disabled:opacity-50"
-        disabled={!ready || busy || (front && !enrolled && !consent)} onClick={check}>
-        {front ? enrolled ? "चेहरा जाँचें • Verify face" : "चेहरा सेव करें • Enroll" : "पैकेट पढ़ें • Scan label"}
-      </button>
+      {(!front || !enrolled) && <p className="text-base text-stone-700">{front
+        ? allowFace ? "पहचान की सहमति सेटअप में दी गई है। चेहरा अपने आप जाँचा जा रहा है।" : "पहचान सेटअप में चालू नहीं है। परिवार से मदद लें।"
+        : "दवाई का नाम और मात्रा कैमरे में साफ़ दिखाएँ।"}</p>}
       <button className="w-full min-h-14 rounded-xl border-2 border-teal-800" hidden={!allowFace} disabled={busy}
         onClick={() => {setFront(!front);setResult("");setReadout("");setReady(false);}}>
         {front ? "दवाई दिखाएँ • Scan medicine" : "चेहरा दिखाएँ • Face check"}
@@ -190,7 +192,8 @@ export function CameraPreview({ onClose, label, doseId }: CameraProps) {
         setBusy(false);
         await forgetFace();
         setEnrolled(false);
-        setConsent(false);
+        setFaceSkipped(true);
+        setFront(false);
         setResult("चेहरे का कोड मिटा दिया गया।");
       }}>चेहरा हटाएँ • Delete face</button>}
       <p>दवाई की पुष्टि बाकी है। पैकेट की जाँच से गोली लेने की पुष्टि नहीं होती।</p>
