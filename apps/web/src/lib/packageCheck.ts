@@ -1,3 +1,5 @@
+import type { NormalizedBox } from "./opencv";
+
 export type PackageResult = "package_match" | "package_conflict" | "package_unclear";
 
 interface OcrWord {
@@ -315,25 +317,40 @@ export async function readPackage(
 
   let bestText = "";
   let brightness = 128;
+  let labelBox: NormalizedBox | null = null;
+  let usedOpenCv = false;
   try {
     signal.throwIfAborted();
-    // Pass 1: full contrast-stretched frame with SPARSE_TEXT for scattered strip prints.
+    // Pass 1: OpenCV.js adaptive threshold + contour label localization with SPARSE_TEXT.
     const full = preprocessCanvas(video);
     brightness = full.brightness;
+    let pass1Canvas = full.canvas;
+    let cvCanvas: HTMLCanvasElement | null = null;
     try {
+      const { preprocessMedicineWithOpenCv } = await import("./opencv");
+      const cvRes = await preprocessMedicineWithOpenCv(full.canvas);
+      signal.throwIfAborted();
+      if (cvRes) {
+        cvCanvas = cvRes.canvas;
+        pass1Canvas = cvRes.canvas;
+        brightness = cvRes.brightness;
+        labelBox = cvRes.labelBox;
+        usedOpenCv = true;
+      }
       await worker.setParameters({ tessedit_pageseg_mode: PSM.SPARSE_TEXT });
-      const first = await worker.recognize(full.canvas, {}, { text: true, blocks: true });
+      const first = await worker.recognize(pass1Canvas, {}, { text: true, blocks: true });
       signal.throwIfAborted();
       bestText = first.data.text.trim();
       const firstResult = evaluateOcrResult(label, first.data, alternatives);
       if (firstResult !== "package_unclear") {
-        return { result: firstResult, text: bestText.slice(0, 200), brightness };
+        return { result: firstResult, text: bestText.slice(0, 200), brightness, labelBox, usedOpenCv };
       }
     } finally {
       full.canvas.width = 0;
+      if (cvCanvas) cvCanvas.width = 0;
     }
 
-    // Pass 2: center-cropped zoomed frame with SINGLE_BLOCK for clear close-ups.
+    // Pass 2: center-cropped contrast-stretched frame with SINGLE_BLOCK for glossy close-ups.
     const zoomed = preprocessCanvas(video, { w: 0.78, h: 0.65 });
     try {
       await worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_BLOCK });
@@ -341,7 +358,7 @@ export async function readPackage(
       signal.throwIfAborted();
       if (second.data.text.trim().length > bestText.length) bestText = second.data.text.trim();
       const secondResult = evaluateOcrResult(label, second.data, alternatives);
-      return { result: secondResult, text: bestText.slice(0, 200), brightness };
+      return { result: secondResult, text: bestText.slice(0, 200), brightness, labelBox, usedOpenCv };
     } finally {
       zoomed.canvas.width = 0;
     }

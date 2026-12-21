@@ -1,6 +1,6 @@
 import {MemoryConsent} from "./MemoryConsent";
 import {memoryHeaders} from "../lib/memory";
-import { guide } from "../lib/intake";
+import { guide, speakGuide } from "../lib/intake";
 import { estimateHummingPace, recordSpeech } from "../lib/voiceInput";
 import { alarmMedicines, android, syncDaily, syncEmergencyContacts } from "../lib/android";
 import { useSetup } from "../lib/demoProfile";
@@ -264,9 +264,17 @@ function ElderReminderScreen({
   useEffect(() => {
     if (data.dose === "mismatch") guide("wrong");
     else if (data.identity === "Face did not match") guide("nomatch");
-    else if (data.dose === "self_reported" || data.dose === "guardian_confirmed") guide("done");
-    return () => guide();
-  }, [data.dose,data.identity]);
+    else if (data.dose === "self_reported" && data.verification.includes("Hand-to-mouth")) {
+      speakGuide("अम्मा, मैंने आपके बेटे को बता दिया है कि आपने दवाई ले ली है।");
+    } else if (data.dose === "self_reported" || data.dose === "guardian_confirmed") {
+      guide("done");
+    }
+    return () => {
+      if (!(data.dose === "self_reported" && data.verification.includes("Hand-to-mouth"))) {
+        guide();
+      }
+    };
+  }, [data.dose, data.identity, data.verification]);
   useEffect(() => {
     onOpen();
   }, [onOpen]);
@@ -309,17 +317,26 @@ function ElderReminderScreen({
       >
         <p className="text-lg font-semibold text-amber-900">दवाई {step} / {total}</p>
         <h2 className="text-3xl font-bold break-words">{label}</h2>
-        {alreadyRecorded ? <div role="status" className="rounded-xl bg-emerald-50 border border-emerald-700 p-4 text-lg font-bold text-teal-950">
-            दवाई कैमरा जाँच के बाद दर्ज हुई। निगलना कैमरे से पक्का नहीं किया जा सकता।
+        {alreadyRecorded ? (
+          <div role="status" className="rounded-2xl bg-emerald-50 border-2 border-emerald-600 p-5 text-left space-y-2">
+            <p className="text-2xl font-extrabold text-emerald-900">
+              ✓ अम्मा, मैंने आपके बेटे को बता दिया है कि आपने दवाई ले ली है।
+            </p>
+            <p className="text-base text-emerald-950">
+              डेमो: परिवार के डैशबोर्ड में दर्ज हुआ। (निगलना कैमरे से पक्का नहीं किया जा सकता।)
+            </p>
           </div>
+        )
           : camera ? <CameraPreview key={data.due} doseId={data.due} label={label} step={step} total={total} onClose={closeCamera} />
           : cameraVerifiedYes ? (
-            <div role="status" className="rounded-2xl bg-emerald-50 border-2 border-emerald-700 p-5 space-y-2">
-              <p className="text-2xl font-extrabold text-emerald-900">हाँ (Yes) • कैमरा वेरिफिकेशन पूरा हुआ</p>
-              <p className="text-lg text-emerald-950">
+            <div role="status" className="rounded-2xl bg-emerald-50 border-2 border-emerald-600 p-5 text-left space-y-2">
+              <p className="text-2xl font-extrabold text-emerald-900">
+                ✓ अम्मा, मैंने आपके बेटे को बता दिया है कि आपने दवाई ले ली है।
+              </p>
+              <p className="text-base text-emerald-950">
                 {!allowFace
-                  ? "दवाई का लेबल कैमरे से जाँचा गया। (यह केवल सहायक जाँच है।)"
-                  : "चेहरा, दवाई का लेबल और लेने की प्रक्रिया कैमरे से जाँची गई। (यह केवल सहायक जाँच है।)"}
+                  ? "दवाई का लेबल कैमरे से जाँचा गया। डेमो: परिवार के डैशबोर्ड में दर्ज हुआ।"
+                  : "चेहरा, दवाई का लेबल और लेने की प्रक्रिया कैमरे से जाँची गई। (निगलना कैमरे से पक्का नहीं किया जा सकता।)"}
               </p>
             </div>
           )
@@ -684,13 +701,14 @@ export function ElderShell() {
         !data.due || autoAdvancedDose.current === data.due) return;
     autoAdvancedDose.current = data.due;
     const next = medicineIndex + 1;
-    speakReply(`${activeMedicines[medicineIndex]} की जाँच हो गई। अब दवाई ${next + 1}, कुल ${activeMedicines.length} में से: ${activeMedicines[next]}.`);
-    window.setTimeout(() => {
+    const timer = window.setTimeout(() => {
+      speakReply(`${activeMedicines[medicineIndex]} की जाँच हो गई। अब दवाई ${next + 1}, कुल ${activeMedicines.length} में से: ${activeMedicines[next]}.`);
       setMedicineIndex(next);
       send("due", activeMedicines[next]);
       send("ack_dose", currentDose());
       setCamera(setup?.camera !== false);
-    }, 0);
+    }, 2800);
+    return () => window.clearTimeout(timer);
   }, [data.dose, data.due, medicineIndex, activeMedicines, setup?.camera]);
 
   const startDemoAlarm = (seconds: number, label: string) => {

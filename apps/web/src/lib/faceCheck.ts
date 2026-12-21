@@ -1,4 +1,5 @@
 import { computeCentroid } from "@smriti/shared";
+import type { NormalizedBox } from "./opencv";
 
 const database = "saathi-face-v1";
 function store(mode: IDBTransactionMode, op: (table: IDBObjectStore) => IDBRequest) {
@@ -41,8 +42,20 @@ export function agrees(frames: number[][], reference: number[]) {
     Math.hypot(...frame.map((x,i) => x - reference[i]!)) <= 0.48).length >= 3;
 }
 
-export async function scanFace(video: HTMLVideoElement, enroll: boolean, status: (s:string)=>void, signal: AbortSignal) {
-  const api = await import("@vladmandic/face-api");
+export async function scanFace(
+  video: HTMLVideoElement,
+  enroll: boolean,
+  status: (s: string) => void,
+  signal: AbortSignal,
+  onBox?: (box: NormalizedBox | null) => void
+) {
+  const [api] = await Promise.all([
+    import("@vladmandic/face-api"),
+    import("./opencv")
+      .then(({ analyzeFaceFrameWithOpenCv }) => analyzeFaceFrameWithOpenCv(video))
+      .catch(() => null)
+  ]);
+  signal.throwIfAborted();
   const nets = [api.nets.tinyFaceDetector,api.nets.faceLandmark68TinyNet,api.nets.faceRecognitionNet];
   await Promise.all(nets.map(net => net.isLoaded ? undefined : net.loadFromUri("/checks/runtime")));
   const options = new api.TinyFaceDetectorOptions({inputSize:320,scoreThreshold:0.65});
@@ -55,9 +68,17 @@ export async function scanFace(video: HTMLVideoElement, enroll: boolean, status:
     signal.throwIfAborted();
     const face = faces[0];
     if (faces.length !== 1 || !face || face.detection.box.width < video.videoWidth * 0.16) {
+      onBox?.(null);
       status("एक चेहरा पास से दिखाएँ • One face in good light");
       continue;
     }
+    const { x, y, width, height } = face.detection.box;
+    onBox?.({
+      x: Math.max(0, Math.min(1, x / video.videoWidth)),
+      y: Math.max(0, Math.min(1, y / video.videoHeight)),
+      width: Math.max(0, Math.min(1, width / video.videoWidth)),
+      height: Math.max(0, Math.min(1, height / video.videoHeight))
+    });
     const left = face.landmarks.getLeftEye()[0]!.x;
     const right = face.landmarks.getRightEye()[3]!.x;
     const eyeSpan = right - left;
@@ -77,5 +98,6 @@ export async function scanFace(video: HTMLVideoElement, enroll: boolean, status:
     }
     await new Promise(resolve => setTimeout(resolve, 150));
   }
+  onBox?.(null);
   return "retry";
 }
