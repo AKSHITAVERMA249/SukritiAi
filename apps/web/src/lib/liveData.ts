@@ -42,6 +42,24 @@ export interface LiveEventRow {
   ts: string;
 }
 
+export interface LiveDoseReviewHistory {
+  status: "pending" | "confirmed" | "uncertain" | "incorrect";
+  by: string;
+  at: string;
+  note?: string;
+}
+
+export interface LiveDoseObservation {
+  id: string;
+  medicineLabel: string;
+  scheduledTime: string;
+  cameraNote: string;
+  reviewStatus: "pending" | "confirmed" | "uncertain" | "incorrect";
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  history: LiveDoseReviewHistory[];
+}
+
 export interface GuardianLiveSnapshot {
   connected: boolean;
   elderName: string | null;
@@ -49,6 +67,7 @@ export interface GuardianLiveSnapshot {
   stock: LiveStockRow[];
   memories: LiveMemoryRow[];
   events: LiveEventRow[];
+  doseObservations?: LiveDoseObservation[];
   lastPhoneHeardAt?: string | null;
   lastPhoneLabel?: string | null;
   error: string | null;
@@ -69,7 +88,7 @@ export async function fetchGuardianSnapshot(elderId: string): Promise<GuardianLi
   }
 
   try {
-    const [elderRes, alertsRes, stockRes, memRes, eventsRes, deviceRes, stepsRes] = await Promise.all([
+    const [elderRes, alertsRes, stockRes, memRes, eventsRes, deviceRes, stepsRes, reviewsRes] = await Promise.all([
       client.from("elders").select("display_name").eq("id", elderId).maybeSingle(),
       client
         .from("alerts")
@@ -105,7 +124,13 @@ export async function fetchGuardianSnapshot(elderId: string): Promise<GuardianLi
         .select("channel, status, target_user_id, ts, escalations(alert_id)")
         .eq("elder_id", elderId)
         .order("ts", { ascending: true })
-        .limit(50)
+        .limit(50),
+      client
+        .from("dose_reviews")
+        .select("slot_key, medicine_label, scheduled_time, camera_note, review_status, reviewed_by_name, note, created_at")
+        .eq("elder_id", elderId)
+        .order("created_at", { ascending: true })
+        .limit(60)
     ]);
 
     const firstErr =
@@ -138,6 +163,45 @@ export async function fetchGuardianSnapshot(elderId: string): Promise<GuardianLi
       return r?.length ? { ...a, receipts: r } : a;
     });
 
+    const reviewRows = (reviewsRes.data as Array<{
+      slot_key: string;
+      medicine_label: string;
+      scheduled_time: string;
+      camera_note: string;
+      review_status: "pending" | "confirmed" | "uncertain" | "incorrect";
+      reviewed_by_name: string;
+      note?: string | null;
+      created_at: string;
+    }> | null) ?? [];
+    const obsMap = new Map<string, LiveDoseObservation>();
+    for (const row of reviewRows) {
+      const existing = obsMap.get(row.slot_key);
+      const entry: LiveDoseReviewHistory = {
+        status: row.review_status,
+        by: row.reviewed_by_name,
+        at: row.created_at,
+        ...(row.note ? { note: row.note } : {})
+      };
+      if (existing) {
+        existing.reviewStatus = row.review_status;
+        existing.reviewedBy = row.reviewed_by_name;
+        existing.reviewedAt = row.created_at;
+        if (row.camera_note) existing.cameraNote = row.camera_note;
+        existing.history.push(entry);
+      } else {
+        obsMap.set(row.slot_key, {
+          id: row.slot_key,
+          medicineLabel: row.medicine_label,
+          scheduledTime: row.scheduled_time,
+          cameraNote: row.camera_note,
+          reviewStatus: row.review_status,
+          reviewedBy: row.reviewed_by_name,
+          reviewedAt: row.created_at,
+          history: [entry]
+        });
+      }
+    }
+
     return {
       connected: true,
       elderName: (elderRes.data as { display_name?: string } | null)?.display_name ?? null,
@@ -145,6 +209,7 @@ export async function fetchGuardianSnapshot(elderId: string): Promise<GuardianLi
       stock: (stockRes.data as LiveStockRow[] | null) ?? [],
       memories: (memRes.data as LiveMemoryRow[] | null) ?? [],
       events: (eventsRes.data as LiveEventRow[] | null) ?? [],
+      doseObservations: [...obsMap.values()],
       lastPhoneHeardAt: deviceRow?.last_synced_at ?? null,
       lastPhoneLabel: deviceRow?.device_label ?? null,
       error: firstErr ? firstErr.message : null
@@ -206,6 +271,60 @@ export async function deleteMemoryLive(memoryId: string): Promise<{ ok: boolean;
   return error ? { ok: false, error: error.message } : { ok: true };
 }
 
+export async function touchDeviceHeartbeatLive(deviceToken: string): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client || deviceToken.length < 40 || deviceToken.length > 100) return;
+  try {
+    await client.rpc("touch_device_heartbeat", { p_device_token: deviceToken });
+  } catch {
+    // Heartbeat failures must never interrupt the elder UI.
+  }
+}
+
+export async function submitDoseReviewLive(input: {
+  elderId: string;
+  slotKey: string;
+  medicineLabel: string;
+  scheduledTime: string;
+  cameraNote: string;
+  reviewStatus: "pending" | "confirmed" | "uncertain" | "incorrect";
+  reviewedBy: string;
+  reviewedByName: string;
+  note?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const client = getSupabaseClient();
+  if (!client) return { ok: false, error: "Supabase not configured" };
+  const { error } = await client.from("dose_reviews").insert({
+    elder_id: input.elderId,
+    slot_key: input.slotKey,
+    medicine_label: input.medicineLabel,
+    scheduled_time: input.scheduledTime,
+    camera_note: input.cameraNote,
+    review_status: input.reviewStatus,
+    reviewed_by: input.reviewedBy,
+    reviewed_by_name: input.reviewedByName,
+    note: input.note || null
+  });
+  return error ? { ok: false, error: error.message } : { ok: true };
+}
+
+export async function uploadOnboardingPhotoLive(
+  bucket: "elder-photos" | "medicine-photos",
+  elderId: string,
+  file: File
+): Promise<{ ok: boolean; path?: string; error?: string }> {
+  const client = getSupabaseClient();
+  if (!client) return { ok: false, error: "Supabase not configured" };
+  const cleanName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 64) || "photo.jpg";
+  const path = `${elderId}/${Date.now()}-${cleanName}`;
+  const { error } = await client.storage.from(bucket).upload(path, file, {
+    contentType: file.type || "image/jpeg",
+    upsert: false
+  });
+  if (error) return { ok: false, error: error.message };
+  return { ok: true, path: `${bucket}/${path}` };
+}
+
 /** Supabase Realtime subscription for <2s guardian dashboard updates (SPEC R-10.1). */
 export function subscribeGuardianRealtime(elderId: string, onChange: () => void): () => void {
   const client = getSupabaseClient();
@@ -226,6 +345,11 @@ export function subscribeGuardianRealtime(elderId: string, onChange: () => void)
     .on(
       "postgres_changes",
       { event: "*", schema: "public", table: "reminders", filter: `elder_id=eq.${elderId}` },
+      onChange
+    )
+    .on(
+      "postgres_changes",
+      { event: "INSERT", schema: "public", table: "dose_reviews", filter: `elder_id=eq.${elderId}` },
       onChange
     )
     .subscribe();

@@ -52,7 +52,7 @@ async def search_public_bhajan(text: str) -> tuple[str, str] | None:
             })
             pages.raise_for_status()
             records = pages.json().get("query", {}).get("pages", {})
-            page = next(iter(records.values()), {})
+            page: dict[str, object] = next(iter(records.values()), {})
             extract = re.sub(r"\n{3,}", "\n\n", str(page.get("extract", ""))).strip()
             if not extract or len(extract) < 40:
                 return None

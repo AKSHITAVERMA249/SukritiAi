@@ -14,6 +14,7 @@ import {
 } from "@smriti/shared";
 import { RequireElderDevice } from "../auth/RouteGuards";
 import { useAuth } from "../auth/AuthContext";
+import { touchDeviceHeartbeatLive } from "../lib/liveData";
 
 interface BrowserSpeechRecognition {
   lang: string;
@@ -657,6 +658,17 @@ export function ElderShell() {
     startRehearsal();
     send("heartbeat", undefined, true);
   }, []);
+
+  const { activeDeviceSession, liveMode } = useAuth();
+  useEffect(() => {
+    const token = activeDeviceSession?.pairingToken;
+    if (!liveMode || !token) return;
+    void touchDeviceHeartbeatLive(token);
+    const timer = window.setInterval(() => {
+      void touchDeviceHeartbeatLive(token);
+    }, 5 * 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, [activeDeviceSession?.pairingToken, liveMode]);
 
   useEffect(() => {
     if (data.verification === "mismatch" || ["self_reported", "guardian_confirmed", "missed"].includes(data.dose)) {

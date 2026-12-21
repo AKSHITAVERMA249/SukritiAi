@@ -15,6 +15,7 @@ import {
   deleteMemoryLive,
   fetchGuardianSnapshot,
   logPurchaseLive,
+  submitDoseReviewLive,
   subscribeGuardianRealtime,
   type DeliveryReceipt,
   type GuardianLiveSnapshot
@@ -152,6 +153,7 @@ function GuardianOverview({
   const last = snapshot?.events[0];
   const lastPhoneHeardAt = demo ? data.lastPhoneHeardAt : (snapshot?.lastPhoneHeardAt ?? null);
   const phoneStatus = phoneConnectionState(lastPhoneHeardAt);
+  const effectiveObservations = demo ? data.observations : (snapshot?.doseObservations ?? []);
   const status = {
     S4: hi ? "आपात स्थिति" : "Emergency",
     S3: hi ? "तुरंत ध्यान दें" : "Urgent",
@@ -315,7 +317,7 @@ function GuardianOverview({
         </section>
       </div>
 
-      {demo && data.observations.length > 0 && (
+      {(demo ? effectiveObservations.length > 0 : Boolean(snapshot?.elderName)) && (
         <section className="rounded-xl border border-stone-200 bg-white p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -325,8 +327,11 @@ function GuardianOverview({
               </p>
             </div>
           </div>
+          {effectiveObservations.length === 0 ? (
+            <p className="text-xs text-stone-600">No dose reviews recorded yet.</p>
+          ) : (
           <div className="space-y-3">
-            {data.observations.map((obs) => (
+            {effectiveObservations.map((obs) => (
               <div key={obs.id} className="rounded-lg border border-stone-200 p-4 space-y-2.5">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
@@ -360,7 +365,25 @@ function GuardianOverview({
                         type="button"
                         onClick={() => {
                           const by = `${currentUser?.fullName ?? "Guardian"} (${currentRole ?? "guardian"})`;
-                          reviewDoseObservation(obs.id, st, by, reviewNotes[obs.id] ?? "");
+                          const noteText = reviewNotes[obs.id] ?? "";
+                          if (!demo && snapshot?.connected && currentUser) {
+                            void submitDoseReviewLive({
+                              elderId,
+                              slotKey: obs.id,
+                              medicineLabel: obs.medicineLabel,
+                              scheduledTime: obs.scheduledTime,
+                              cameraNote: obs.cameraNote,
+                              reviewStatus: st,
+                              reviewedBy: currentUser.userId,
+                              reviewedByName: by,
+                              note: noteText
+                            }).then((res) => {
+                              setLiveStatusMsg(res.ok ? `Dose review saved (${st}).` : `Supabase error: ${res.error}`);
+                              if (res.ok) onRefresh();
+                            });
+                          } else {
+                            reviewDoseObservation(obs.id, st, by, noteText);
+                          }
                           setReviewNotes((prev) => ({ ...prev, [obs.id]: "" }));
                         }}
                         className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border ${
@@ -390,6 +413,7 @@ function GuardianOverview({
               </div>
             ))}
           </div>
+          )}
         </section>
       )}
 

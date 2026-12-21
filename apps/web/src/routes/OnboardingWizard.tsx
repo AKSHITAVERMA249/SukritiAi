@@ -10,6 +10,7 @@ import {
   type OnboardingMedicine
 } from "@smriti/shared";
 import { useAuth } from "../auth/AuthContext";
+import { uploadOnboardingPhotoLive } from "../lib/liveData";
 import { getSupabaseClient, isSupabaseConfigured } from "../lib/supabase";
 
 const DRAFT_KEY = "smriti_onboarding_draft_v1";
@@ -78,6 +79,31 @@ export function OnboardingWizard({ persist = true, initial, onPrivateSave }: { p
   const [error, setError] = useState<string | null>(null);
   const [completionMessage, setCompletionMessage] = useState<string | null>(null);
   const [pairUrl, setPairUrl] = useState<string | null>(null);
+  const [uploadNotice, setUploadNotice] = useState<string | null>(null);
+
+  const handlePhotoFile = async (
+    bucket: "elder-photos" | "medicine-photos",
+    file: File | undefined,
+    onPath: (path: string) => void
+  ) => {
+    if (!file) return;
+    setError(null);
+    if (liveMode && isSupabaseConfigured() && elderId) {
+      setUploadNotice(`Uploading ${file.name}…`);
+      const res = await uploadOnboardingPhotoLive(bucket, elderId, file);
+      if (res.ok && res.path) {
+        onPath(res.path);
+        setUploadNotice(`Uploaded ${file.name} to private storage.`);
+      } else {
+        setUploadNotice(null);
+        setError(res.error ?? "Photo upload failed.");
+      }
+      return;
+    }
+    const clean = file.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 64) || "photo.jpg";
+    onPath(`${bucket}/demo-${clean}`);
+    setUploadNotice(`Selected ${file.name} (local demo path set).`);
+  };
 
   useEffect(() => {
     if (persist && typeof window !== "undefined") {
@@ -221,6 +247,11 @@ export function OnboardingWizard({ persist = true, initial, onPrivateSave }: { p
           {error}
         </p>
       )}
+      {uploadNotice && (
+        <p className="rounded-lg bg-teal-50 border border-teal-200 text-teal-900 p-2.5 text-xs">
+          {uploadNotice}
+        </p>
+      )}
       {completionMessage && (
         <div className="rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 p-3 text-sm space-y-2">
           <p>{completionMessage}</p>
@@ -331,6 +362,17 @@ export function OnboardingWizard({ persist = true, initial, onPrivateSave }: { p
                     setDraft((p) => ({ ...p, elder: { ...p.elder, photoPath: e.target.value } }))
                   }
                   className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2"
+                />
+                <input
+                  type="file"
+                  accept="image/*"
+                  aria-label="Upload elder profile photo"
+                  onChange={(e) =>
+                    void handlePhotoFile("elder-photos", e.target.files?.[0], (path) =>
+                      setDraft((p) => ({ ...p, elder: { ...p.elder, photoPath: path } }))
+                    )
+                  }
+                  className="mt-1.5 block w-full text-xs text-stone-600 file:mr-2 file:rounded file:border-0 file:bg-teal-50 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-teal-900"
                 />
               </label>
             </div>
@@ -450,6 +492,17 @@ export function OnboardingWizard({ persist = true, initial, onPrivateSave }: { p
                       onChange={(e) => updateMedicine(idx, { pillPhotoPath: e.target.value })}
                       className="mt-1 w-full rounded border border-stone-300 px-2.5 py-1.5"
                     />
+                    <input
+                      type="file"
+                      accept="image/*"
+                      aria-label={`Upload pill photo for ${med.name}`}
+                      onChange={(e) =>
+                        void handlePhotoFile("medicine-photos", e.target.files?.[0], (path) =>
+                          updateMedicine(idx, { pillPhotoPath: path })
+                        )
+                      }
+                      className="mt-1 block w-full text-[11px] text-stone-600 file:mr-2 file:rounded file:border-0 file:bg-teal-50 file:px-2 file:py-0.5 file:text-[11px] file:font-semibold file:text-teal-900"
+                    />
                   </label>
                   <label>
                     <span className="font-medium">Strip/Box Photo Path</span>
@@ -458,6 +511,17 @@ export function OnboardingWizard({ persist = true, initial, onPrivateSave }: { p
                       value={med.stripPhotoPath ?? ""}
                       onChange={(e) => updateMedicine(idx, { stripPhotoPath: e.target.value })}
                       className="mt-1 w-full rounded border border-stone-300 px-2.5 py-1.5"
+                    />
+                    <input
+                      type="file"
+                      accept="image/*"
+                      aria-label={`Upload strip photo for ${med.name}`}
+                      onChange={(e) =>
+                        void handlePhotoFile("medicine-photos", e.target.files?.[0], (path) =>
+                          updateMedicine(idx, { stripPhotoPath: path })
+                        )
+                      }
+                      className="mt-1 block w-full text-[11px] text-stone-600 file:mr-2 file:rounded file:border-0 file:bg-teal-50 file:px-2 file:py-0.5 file:text-[11px] file:font-semibold file:text-teal-900"
                     />
                   </label>
                 </div>
