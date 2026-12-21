@@ -97,9 +97,9 @@ export function CameraPreview({ onClose, label, doseId, step, total }: CameraPro
         if (controller.signal.aborted) return;
         send(seen ? "motion_seen" : "motion_unclear",doseId);
         if (seen) {
-          speakGuide("हाथ मुँह तक जाने की हरकत दिखी। अब मैं आपसे बोलकर पुष्टि करूँगी।");
+          send("camera_verified",doseId);
+          speakGuide(`${label} कैमरा जाँच में पूरा दर्ज हुआ। अब अगली दवाई देखते हैं।`);
           onClose();
-          android?.requestReport(doseId);
         } else {
           setResult("हरकत साफ़ नहीं दिखी। कैमरा चालू है—आराम से फिर कोशिश करें।");
           speakGuide("हरकत साफ़ नहीं दिखी। आराम से बैठकर हाथ और चेहरा कैमरे में रखें, फिर कोशिश करते हैं।");

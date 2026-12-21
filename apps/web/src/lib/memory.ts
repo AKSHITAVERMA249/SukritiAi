@@ -39,6 +39,7 @@ const events:Record<string,[string,string]>={
   symptom:["emergency","Emergency symptom · delivery unconfirmed"],
   urgent:["urgent","Urgent wellbeing concern · delivery unconfirmed"],
   spoken_report:["medicine","Elder verbally reported intake. Swallowing unverified."],
+  camera_verified:["medicine","Camera-assisted dose completion after elder face, package label and hand-to-mouth movement checks. Swallowing unverified."],
   report:["medicine","Elder reported intake. Swallowing unverified."],
   motion_seen:["medicine","Motion observed. Intake unconfirmed."],
   package_conflict:["medicine","Package conflict. Check with guardian."]

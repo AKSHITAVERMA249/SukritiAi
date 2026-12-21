@@ -323,7 +323,9 @@ function ElderReminderScreen({
       >
         <p className="text-lg font-semibold text-amber-900">दवाई {step} / {total}</p>
         <h2 className="text-3xl font-bold break-words">{label}</h2>
-        {alreadyRecorded ? <p className="text-xl font-bold text-teal-900">दवाई दर्ज हो गई है।</p>
+        {alreadyRecorded ? <div role="status" className="rounded-xl bg-emerald-50 border border-emerald-700 p-4 text-lg font-bold text-teal-950">
+            दवाई कैमरा जाँच के बाद दर्ज हुई। निगलना कैमरे से पक्का नहीं किया जा सकता।
+          </div>
           : camera ? <CameraPreview key={data.due} doseId={data.due} label={label} step={step} total={total} onClose={closeCamera} />
           : cameraVerifiedYes ? (
             <div role="status" className="rounded-2xl bg-emerald-50 border-2 border-emerald-700 p-5 space-y-2">

@@ -7,7 +7,7 @@ import {
 import type { GuardianLiveSnapshot, LiveAlertRow } from "./liveData";
 import { getSupabaseClient } from "./supabase";
 
-const kinds = ["spoken_report","motion_seen","motion_unclear","face_same", "face_different", "package_match", "package_conflict", "package_unclear", "reset", "due", "advance", "sos", "symptom", "urgent", "wrong", "match", "other",
+const kinds = ["spoken_report","camera_verified","motion_seen","motion_unclear","face_same", "face_different", "package_match", "package_conflict", "package_unclear", "reset", "due", "advance", "sos", "symptom", "urgent", "wrong", "match", "other",
   "photo", "refill", "report", "confirm", "ack", "ack_secondary", "resolve", "privacy",
   "signal", "ack_dose", "low", "uncertain"] as const;
 type Kind = typeof kinds[number];
@@ -94,6 +94,14 @@ export function project(actions: Action[]) {
         ring = "";
         units = Math.max(0, units - 1);
         record((kind === "spoken_report" ? "Elder verbally reported intake · swallowing unverified" : kind === "confirm" ? "Intake confirmed by guardian" : "Intake reported by elder") + (medicine ? " · " + medicine : ""));
+        break;
+      case "camera_verified":
+        if (target !== due || dose !== "acknowledged" || identity !== "Face matched on device" ||
+            !verification.includes("Package label matched") || !verification.includes("Hand-to-mouth motion observed")) break;
+        dose = "self_reported";
+        ring = "";
+        units = Math.max(0, units - 1);
+        record("Camera-assisted dose complete · swallowing unverified" + (medicine ? " · " + medicine : ""));
         break;
       case "urgent": record("Urgent wellbeing check", "S3"); break;
       case "sos":
