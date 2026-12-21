@@ -19,7 +19,7 @@ export function CameraPreview({ onClose, label, doseId, step, total }: CameraPro
   const task = useRef<AbortController | null>(null);
   const setup = useSetup();
   const allowFace = setup?.face === true;
-  const [front, setFront] = useState(allowFace);
+  const [checkingFace, setCheckingFace] = useState(allowFace);
   const [phase,setPhase] = useState<"scan"|"observe">("scan");
   const [observeAttempt, setObserveAttempt] = useState(0);
   const [ready, setReady] = useState(false);
@@ -62,20 +62,19 @@ export function CameraPreview({ onClose, label, doseId, step, total }: CameraPro
       if (stopped || document.hidden) return;
       try {
         stream = await navigator.mediaDevices.getUserMedia({
-          video:{facingMode:{ideal:front ? "user" : "environment"},width:{ideal:1280}},audio:false
+          video:{facingMode:{exact:"user"},width:{ideal:1280}},audio:false
         });
         if (stopped || document.hidden || !video.current) {
           stream.getTracks().forEach(track => track.stop());
           return;
         }
         video.current.srcObject = stream;
-        setMessage(front ? "कैमरा चालू है • चेहरा दिखाएँ" : "कैमरा चालू है • दवाई का नाम और मात्रा दिखाएँ");
-        speakGuide(front
-          ? `दवाई ${step}, कुल ${total} में से। अब अपना चेहरा कैमरे के सामने रखें।`
-          : `दवाई ${step}, कुल ${total} में से। ${label} का नाम और मात्रा कैमरे में दिखाएँ।`);
+        await video.current.play();
+        if (stopped || document.hidden) return;
         setReady(true);
       } catch {
-        if (!stopped) setMessage("कैमरा नहीं खुला। परिवार से पुष्टि करें।");
+        stream?.getTracks().forEach(track => track.stop());
+        if (!stopped) setMessage("सेल्फी कैमरा नहीं खुला। परिवार से मदद लें।");
       }
     }
     queueMicrotask(() => void start());
@@ -83,11 +82,18 @@ export function CameraPreview({ onClose, label, doseId, step, total }: CameraPro
       stopped = true;
       stream?.getTracks().forEach(track => track.stop());
     };
-  }, [front]);
+  }, []);
+
+  useEffect(() => {
+    if (!ready || phase !== "scan") return;
+    const prompt = checkingFace ? "अपना चेहरा सामने रखें।" : `${label} का नाम और मात्रा कैमरे में दिखाएँ।`;
+    setMessage(prompt);
+    speakGuide(`दवाई ${step}, कुल ${total} में से। ${prompt}`);
+  }, [ready, phase, checkingFace, label, step, total]);
 
   useEffect(() => {
     if (!ready) return;
-    if (phase === "observe" && front && video.current) {
+    if (phase === "observe" && video.current) {
       const controller = new AbortController();
       task.current = controller;
       setMessage("कैमरा पूरी जाँच कर रहा है • चेहरा और हाथ सामने रखें।");
@@ -109,14 +115,14 @@ export function CameraPreview({ onClose, label, doseId, step, total }: CameraPro
       void observe(video.current,controller.signal).then(finish,()=>finish(false));
       return () => controller.abort();
     }
-    if (phase === "scan" && (!front || (faceLoaded && (enrolled || (allowFace && !faceSkipped))))) {
-      const first = window.setTimeout(() => void check(), front ? 1800 : 1500);
+    if (phase === "scan" && (!checkingFace || (faceLoaded && (enrolled || (allowFace && !faceSkipped))))) {
+      const first = window.setTimeout(() => void check(), checkingFace ? 1800 : 1500);
       const retry = window.setInterval(() => {
         if (!resultRef.current.startsWith("रुकिए")) void check();
-      }, front ? 7000 : 5000);
+      }, checkingFace ? 7000 : 5000);
       return () => { clearTimeout(first); clearInterval(retry); };
     }
-  },[ready,front,enrolled,faceLoaded,faceSkipped,allowFace,phase,observeAttempt]);
+  },[ready,checkingFace,enrolled,faceLoaded,faceSkipped,allowFace,phase,observeAttempt]);
 
   async function check() {
     if (!video.current || busy || !ready || document.hidden) return;
@@ -128,7 +134,7 @@ export function CameraPreview({ onClose, label, doseId, step, total }: CameraPro
     setReadout("");
     setResult("जाँच जारी है…");
     try {
-      if (front) {
+      if (checkingFace) {
         if (!allowFace) return;
         let previous = "";
         const decision = await scanFace(video.current,!enrolled, instruction => {
@@ -146,8 +152,7 @@ export function CameraPreview({ onClose, label, doseId, step, total }: CameraPro
         } else {
           send(decision,doseId);
           if (decision === "face_same") {
-            setReady(false);
-            setFront(false);
+            setCheckingFace(false);
           } else {
             onClose();
           }
@@ -159,10 +164,8 @@ export function CameraPreview({ onClose, label, doseId, step, total }: CameraPro
         if (signal.aborted) return;
         send(check.result,doseId);
         if (check.result === "package_match") {
-          if (allowFace) {
+          if (allowFace && !faceSkipped) {
             setPhase("observe");
-            setReady(false);
-            setFront(true);
           } else onClose();
         } else if (check.result === "package_conflict") {
           guide("wrong");
@@ -199,22 +202,22 @@ export function CameraPreview({ onClose, label, doseId, step, total }: CameraPro
       <p role="status" className="font-bold">{message}</p>
       <p className="text-base font-semibold text-teal-900">दवाई {step} / {total} · {label}</p>
       <video autoPlay muted playsInline ref={video}
-        className={`w-full max-h-[33vh] rounded-xl bg-stone-900 ${front ? "-scale-x-100" : ""}`} />
+        className="w-full max-h-[33vh] rounded-xl bg-stone-900 -scale-x-100" />
       <p aria-live="polite" className="font-bold text-teal-950">{result}</p>
-      {!front && phase === "scan" && (
+      {!checkingFace && phase === "scan" && (
         <p className="text-base font-medium text-teal-900">खोज रहे हैं: {label}</p>
       )}
       {readout && <p className="break-words bg-stone-100 p-2 text-base">पढ़ा गया: {readout}</p>}
-      {phase === "scan" && (!front || !enrolled) && (
+      {phase === "scan" && (!checkingFace || !enrolled) && (
         <p className="text-base text-stone-700">
-          {front
+          {checkingFace
             ? allowFace
               ? "पहचान की सहमति सेटअप में दी गई है। चेहरा अपने आप जाँचा जा रहा है।"
               : "पहचान सेटअप में चालू नहीं है। परिवार से मदद लें।"
             : "दवाई का नाम और मात्रा कैमरे में साफ़ दिखाएँ।"}
         </p>
       )}
-      {phase === "scan" && (!front || enrolled) && !busy &&
+      {phase === "scan" && (!checkingFace || enrolled) && !busy &&
         /अधूरी|नहीं हो सकी|रोशनी कम|नाम पढ़ रहे हैं|कोई साफ़ टेक्स्ट नहीं/.test(result) && (
         <button className="w-full rounded-xl bg-teal-800 text-white p-4 font-bold"
           disabled={!ready} onClick={check}>
@@ -227,7 +230,7 @@ export function CameraPreview({ onClose, label, doseId, step, total }: CameraPro
         await forgetFace();
         setEnrolled(false);
         setFaceSkipped(true);
-        setFront(false);
+        setCheckingFace(false);
         setResult("चेहरे का कोड मिटा दिया गया।");
       }}>चेहरा हटाएँ • Delete face</button>}
       <p>दवाई की पुष्टि बाकी है। पूरी कैमरा जाँच के बाद ही परिणाम दिखेगा।</p>
