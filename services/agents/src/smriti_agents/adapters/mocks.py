@@ -66,7 +66,7 @@ class MockSttTtsAdapter:
     async def transcribe(self, audio_bytes: bytes, locale: Locale) -> str:
         return "I took my medicine" if locale == "en" else "Maine dawai le li hai"
 
-    async def synthesize(self, text: str, locale: Locale) -> bytes:
+    async def synthesize(self, text: str, locale: Locale, pace: float = 1.04) -> bytes:
         return f"MOCK_AUDIO:{locale}:{text}".encode()
 
 

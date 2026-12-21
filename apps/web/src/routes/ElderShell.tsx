@@ -1,7 +1,7 @@
 import {MemoryConsent} from "./MemoryConsent";
 import {memoryHeaders} from "../lib/memory";
 import { guide } from "../lib/intake";
-import { recordSpeech } from "../lib/voiceInput";
+import { estimateHummingPace, recordSpeech } from "../lib/voiceInput";
 import { alarmMedicines, android, syncDaily, syncEmergencyContacts } from "../lib/android";
 import { useSetup } from "../lib/demoProfile";
 import { currentDose, send, startRehearsal, useRoom } from "../lib/rehearsal";
@@ -808,7 +808,7 @@ export function ElderShell() {
     }
   };
 
-  const handleUtterance = async (text: string) => {
+  const handleUtterance = async (text: string, speechPace?: number) => {
     setTranscript(prev => [...prev, {role:"elder", text}]);
     let replyText = "";
     let inlineTts: { audio_base64?: string; mime_type?: string; provider?: string } | undefined;
@@ -833,6 +833,7 @@ export function ElderShell() {
             guardian_contacts: setup?.guardian_contacts ?? [],
             routine_now: {
               recent_dialogue: transcript.slice(-10).map(m => m.role + ": " + m.text),
+              ...(speechPace ? { speech_pace: speechPace } : {}),
               ...(setup?.name ? { elder_name: setup.name } : {}),
               ...(setup?.medicines?.length
                 ? { medicines: setup.medicines.slice(0, 10).map(m => ({ label: m.label, times: m.times })) }
@@ -968,7 +969,10 @@ export function ElderShell() {
         }
         clearTimeout(timeout);
         setSttNotice("आपने कहा • " + text);
-        await handleUtterance(text);
+        const wantsBhajanInTune = /bhajan|भजन|आरती|aarti|चालीसा|chalisa/i.test(text)
+          && /dhun|धुन|lay|लय|humming|गुनगुना/i.test(text);
+        const speechPace = wantsBhajanInTune ? await estimateHummingPace(blob) : undefined;
+        await handleUtterance(text, speechPace);
       } catch (error) {
         setSttNotice(uploading
           ? "आवाज़ की सेवा नहीं मिली। इंटरनेट जाँचें या अपना सवाल लिखें।"

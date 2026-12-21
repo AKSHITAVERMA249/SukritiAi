@@ -280,7 +280,11 @@ def create_app(
             )
         if req.include_tts and state.reply_text.strip() and isinstance(voice, LiveSttTtsAdapter):
             try:
-                audio_bytes = await voice.synthesize(state.reply_text.strip(), req.locale)
+                pace = req.routine_now.get("speech_pace", 1.04)
+                audio_bytes = await voice.synthesize(
+                    state.reply_text.strip(), req.locale,
+                    pace if isinstance(pace, (int, float)) else 1.04,
+                )
                 if audio_bytes:
                     state.routine_now["tts"] = {
                         "audio_base64": base64.b64encode(audio_bytes).decode("ascii"),

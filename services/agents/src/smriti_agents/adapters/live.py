@@ -252,7 +252,7 @@ class LiveSttTtsAdapter(SttTtsAdapter):
         data = resp.json()
         return str(data["candidates"][0]["content"]["parts"][0]["text"]).strip()
 
-    async def synthesize(self, text: str, locale: Locale) -> bytes:
+    async def synthesize(self, text: str, locale: Locale, pace: float = 1.04) -> bytes:
         _require_key("sarvam-tts", self._s.sarvam_api_key)
         lang_code = "en-IN" if locale == "en" else "hi-IN"
         async with _use_client(self._client) as client:
@@ -264,7 +264,7 @@ class LiveSttTtsAdapter(SttTtsAdapter):
                     "text": text,
                     "target_language_code": lang_code,
                     "speaker": DEFAULT_FEMALE_SPEAKER,
-                    "pace": 1.04,
+                    "pace": max(0.82, min(1.18, pace)),
                     "model": "bulbul:v3",
                     "speech_sample_rate": 16000,
                     "output_audio_codec": "mp3",

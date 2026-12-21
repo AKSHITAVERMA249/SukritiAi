@@ -13,6 +13,7 @@ from pydantic import BaseModel, ValidationError
 
 from smriti_agents.adapters.interfaces import LLMAdapter, LLMRequest
 from smriti_agents.adapters.live import AdapterError
+from smriti_agents.bhajan import bhajan_search_term, search_public_bhajan
 from smriti_agents.clock import Clock, SystemClock
 from smriti_agents.health import run_health_agent
 from smriti_agents.recall import DeviceMemory
@@ -251,6 +252,15 @@ class Orchestrator:
     async def _generate_saathi_reply(
         self, state: GraphState, memory: DeviceMemory | None = None
     ) -> str:
+        # Wikisource only hosts freely licensed/public-domain texts; avoid scraping
+        # general lyric sites or inventing lyrics when the requested text is absent.
+        if state.trigger == "elder_utterance" and bhajan_search_term(state.text):
+            found = await search_public_bhajan(state.text)
+            if found:
+                lyrics, source_url = found
+                state.routine_now["bhajan_source_url"] = source_url
+                return "ज़रूर अम्मा जी, यह पाठ हिंदी विकिस्रोत से है।\n\n" + lyrics
+            return "मुझे अभी इस भजन का पाठ नहीं मिला। आप भजन का नाम एक बार फिर बताएँगी?"
         # Only the current utterance drives safety classification and routing.
         history = _parse_recent_dialogue(state.routine_now.get("recent_dialogue"))
         extra: dict[str, object] = {}

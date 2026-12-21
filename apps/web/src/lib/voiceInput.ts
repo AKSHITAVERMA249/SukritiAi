@@ -55,3 +55,47 @@ export function recordSpeech(stream: MediaStream, signal: AbortSignal) {
     stream.getTracks().forEach(t => t.stop());
   })};
 }
+
+/** Estimate a speaking pace from the last few seconds of a hummed tune. */
+export async function estimateHummingPace(blob: Blob): Promise<number | undefined> {
+  let context: AudioContext | undefined;
+  try {
+    context = new AudioContext();
+    const decoded = await context.decodeAudioData(await blob.arrayBuffer());
+    const samples = decoded.getChannelData(0);
+    const sampleRate = decoded.sampleRate;
+    const frame = 2048;
+    const hop = 1024;
+    const start = Math.max(0, samples.length - sampleRate * 4);
+    const pitches: number[] = [];
+    for (let offset = start; offset + frame < samples.length; offset += hop) {
+      let bestLag = 0;
+      let best = 0;
+      const minLag = Math.floor(sampleRate / 500);
+      const maxLag = Math.min(Math.floor(sampleRate / 80), frame / 2);
+      for (let lag = minLag; lag <= maxLag; lag += 2) {
+        let corr = 0;
+        for (let i = 0; i < frame - lag; i += 8) corr += samples[offset + i] * samples[offset + i + lag];
+        if (corr > best) { best = corr; bestLag = lag; }
+      }
+      pitches.push(bestLag ? sampleRate / bestLag : 0);
+    }
+    const changes: number[] = [];
+    for (let i = 1; i < pitches.length; i++) {
+      const prev = pitches[i - 1];
+      const next = pitches[i];
+      if (prev > 0 && next > 0 && Math.abs(12 * Math.log2(next / prev)) > 2) {
+        changes.push((i * hop) / sampleRate);
+      }
+    }
+    const intervals = changes.slice(1).map((time, i) => time - changes[i]).filter(x => x > 0.18 && x < 1.5);
+    if (intervals.length < 2) return undefined;
+    intervals.sort((a, b) => a - b);
+    const beat = intervals[Math.floor(intervals.length / 2)];
+    return Math.max(0.82, Math.min(1.18, 1.04 * 0.48 / beat));
+  } catch {
+    return undefined;
+  } finally {
+    await context?.close().catch(() => {});
+  }
+}
