@@ -125,7 +125,7 @@ class LiveLLMAdapter(LLMAdapter):
             url = self._s.sarvam_api_url.rstrip("/") + "/v2/chat/completions"
             headers = {"api-subscription-key": self._s.sarvam_api_key}
             payload["model"] = "sarvam-105b-conversations"
-            payload["max_tokens"] = request.max_tokens or 110
+            payload["max_tokens"] = request.max_tokens or 140
         elif request.max_tokens is not None:
             payload["max_tokens"] = request.max_tokens
         async with _use_client(self._client) as client:
@@ -252,7 +252,7 @@ class LiveSttTtsAdapter(SttTtsAdapter):
         data = resp.json()
         return str(data["candidates"][0]["content"]["parts"][0]["text"]).strip()
 
-    async def synthesize(self, text: str, locale: Locale, pace: float = 1.04) -> bytes:
+    async def synthesize(self, text: str, locale: Locale, pace: float = 1.08) -> bytes:
         _require_key("sarvam-tts", self._s.sarvam_api_key)
         lang_code = "en-IN" if locale == "en" else "hi-IN"
         async with _use_client(self._client) as client:
@@ -270,7 +270,7 @@ class LiveSttTtsAdapter(SttTtsAdapter):
                     "output_audio_codec": "mp3",
                 },
                 headers={"api-subscription-key": self._s.sarvam_api_key},
-                timeout_s=20.0,
+                timeout_s=10.0,
             )
         data = resp.json()
         audios = data.get("audios")

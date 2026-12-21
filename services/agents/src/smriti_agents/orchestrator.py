@@ -109,15 +109,21 @@ def _rule_intent_fallback(text: str) -> RouteDecision:
     )
 
 
+_ERROR_TURN_RE = re.compile(
+    r"(बातचीत की सेवा उपलब्ध नहीं|वेरिफाई नहीं कर पाई|सेवा से जवाब नहीं|जवाब नहीं मिल सका)"
+)
+
+
 def _parse_recent_dialogue(recent: object) -> list[dict[str, str]]:
     if not isinstance(recent, list):
         return []
     turns: list[dict[str, str]] = []
+    # Keep only the last 4 clean turns so stale topics never hijack a new question.
     for line in recent[-10:]:
         if not isinstance(line, str):
             continue
-        cleaned = line.strip()[:400]
-        if not cleaned:
+        cleaned = line.strip()[:300]
+        if not cleaned or _ERROR_TURN_RE.search(cleaned):
             continue
         low = cleaned.lower()
         if low.startswith(("elder:", "user:")):
@@ -128,7 +134,7 @@ def _parse_recent_dialogue(recent: object) -> list[dict[str, str]]:
             content = cleaned.split(":", 1)[1].strip()
             if content:
                 turns.append({"role": "assistant", "content": content})
-    return turns
+    return turns[-4:]
 
 
 def _enforce_tool_allowlist(agent: AgentName, tool_name: str, used: int) -> None:
@@ -289,12 +295,17 @@ class Orchestrator:
                 state.routine_now["web_search_unavailable"] = True
         # Only the current utterance drives safety classification and routing.
         history = _parse_recent_dialogue(state.routine_now.get("recent_dialogue"))
-        extra: dict[str, object] = {}
-        if state.routine_now.get("web_search_unavailable"):
-            extra["web_search_unavailable"] = True
+        system_prompt = self._saathi_prompt
         elder_name = state.routine_now.get("elder_name")
         if isinstance(elder_name, str) and elder_name.strip():
-            extra["elder_name"] = elder_name.strip()[:60]
+            system_prompt += f"\nElder's name: {elder_name.strip()[:60]}"
+        if state.routine_now.get("web_search_unavailable"):
+            system_prompt += (
+                "\nLive web search failed for this turn. Only say you could not verify "
+                "real-time facts (like today's weather/news/prices); always answer timeless "
+                "general knowledge directly."
+            )
+        extra: dict[str, object] = {}
         meds = state.routine_now.get("medicines")
         if isinstance(meds, list) and meds:
             clean_meds = [
@@ -308,35 +319,43 @@ class Orchestrator:
             context = await memory.context(state.text)
             if context:
                 extra["private_context"] = context
+        # Keep normal utterances as plain text so the model focuses directly on the latest question.
         message = (
             json.dumps({"conversation": state.text, **extra}, ensure_ascii=False)
             if extra
             else state.text
         )
-        try:
-            resp = await asyncio.wait_for(
-                self._llm.generate(
-                    LLMRequest(
-                        system_prompt=self._saathi_prompt,
-                        user_message=message,
-                        locale=state.locale,
-                        timeout_s=min(10.0, LLM_TIMEOUT_SECONDS),
-                        history=history,
-                        max_tokens=110,
-                    )
-                ),
-                timeout=min(10.0, LLM_TIMEOUT_SECONDS),
-            )
-            reply = resp.text.strip()
-            if not reply:
-                raise ValueError("empty_llm_reply")
-            return reply
-        except (AdapterError, TimeoutError, KeyError, ValueError, IndexError):
-            return check_saathi_guardrail(state.text) or (
-                "नमस्ते! मैं साथी हूँ। आज आपका दिन कैसा रहा?"
-                if re.search(r"namaste|नमस्ते|hello", state.text, re.I)
-                else "अभी बातचीत की सेवा उपलब्ध नहीं है। कृपया थोड़ी देर बाद प्रयास करें।"
-            )
+        last_exc: Exception | None = None
+        for attempt in range(2):
+            try:
+                resp = await asyncio.wait_for(
+                    self._llm.generate(
+                        LLMRequest(
+                            system_prompt=system_prompt,
+                            user_message=message,
+                            locale=state.locale,
+                            timeout_s=min(6.5, LLM_TIMEOUT_SECONDS),
+                            history=history,
+                            max_tokens=140,
+                        )
+                    ),
+                    timeout=min(6.5, LLM_TIMEOUT_SECONDS),
+                )
+                reply = resp.text.strip()
+                if not reply:
+                    raise ValueError("empty_llm_reply")
+                return reply
+            except (AdapterError, TimeoutError, KeyError, ValueError, IndexError) as exc:
+                last_exc = exc
+                if attempt == 0 and isinstance(exc, (ValueError, AdapterError)):
+                    continue
+                break
+        _ = last_exc
+        return check_saathi_guardrail(state.text) or (
+            "नमस्ते अम्मा जी! मैं सुकृति हूँ। बताइए, क्या बात करें?"
+            if re.search(r"namaste|नमस्ते|hello|hi", state.text, re.I)
+            else "अम्मा जी, माफ़ कीजिए, यह सवाल थोड़ा ठीक से समझ नहीं आया—एक बार फिर बताएँगी?"
+        )
 
     async def run(
         self,

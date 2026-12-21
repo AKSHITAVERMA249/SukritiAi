@@ -268,3 +268,28 @@ def test_travel_mentioning_food_or_water_routes_to_saathi() -> None:
     assert decision.agent == "saathi"
     assert _rule_intent_fallback("Meri dawai kab leni hai?").agent == "health"
     assert _rule_intent_fallback("मेरी दवाई कब लेनी है?").agent == "health"
+
+
+def test_web_search_only_for_live_queries_and_history_drops_errors() -> None:
+    from smriti_agents.orchestrator import _parse_recent_dialogue
+    from smriti_agents.web_search import should_search_web
+
+    assert should_search_web("भारत की राजधानी क्या है?") is False
+    assert should_search_web("चाय कैसे बनाते हैं?") is False
+    assert should_search_web("मुझे कश्मीर जाना है, वहां क्या देख सकते हैं?") is False
+    assert should_search_web("आज का मौसम कैसा है?") is True
+    assert should_search_web("latest gold price today") is True
+
+    turns = _parse_recent_dialogue(
+        [
+            "elder: पहला सवाल",
+            "saathi: अम्मा जी, मुझे अभी यह जानकारी वेरिफाई नहीं कर पाई।",
+            "elder: दूसरा सवाल",
+            "saathi: दूसरा जवाब",
+            "elder: तीसरा सवाल",
+            "saathi: तीसरा जवाब",
+        ]
+    )
+    assert len(turns) == 4
+    assert all("वेरिफाई" not in t["content"] for t in turns)
+    assert turns[-1]["content"] == "तीसरा जवाब"

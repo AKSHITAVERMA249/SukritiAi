@@ -364,6 +364,7 @@ function ElderConversationScreen({
   webSearchSuggestionHtml,
   showTranscript,
   onToggleTranscript,
+  onClearChat,
   transcript,
   onSendText,
   sttNotice
@@ -373,6 +374,7 @@ function ElderConversationScreen({
   webSearchSuggestionHtml: string | null;
   showTranscript: boolean;
   onToggleTranscript: () => void;
+  onClearChat: () => void;
   transcript: Array<{ role: "elder" | "saathi"; text: string }>;
   onSendText: (text: string) => void;
   sttNotice: string | null;
@@ -381,15 +383,24 @@ function ElderConversationScreen({
   return (
     <main className="my-6 space-y-4">
       <section className="rounded-2xl bg-white border-2 border-teal-700 p-5 space-y-3">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-2xl font-bold text-teal-900">Saathi</h2>
-          <button
-            type="button"
-            onClick={onToggleTranscript}
-            className="min-h-[48px] px-4 rounded-xl border border-stone-300 text-lg font-medium"
-          >
-            {showTranscript ? "Transcript chhupayein" : "Transcript dikhayein"}
-          </button>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={onClearChat}
+              className="min-h-[48px] px-3 rounded-xl border border-teal-700 text-teal-900 text-base font-medium"
+            >
+              नई बातचीत
+            </button>
+            <button
+              type="button"
+              onClick={onToggleTranscript}
+              className="min-h-[48px] px-3 rounded-xl border border-stone-300 text-base font-medium"
+            >
+              {showTranscript ? "Transcript chhupayein" : "Transcript dikhayein"}
+            </button>
+          </div>
         </div>
 
         <p className="text-xl text-stone-900 bg-amber-50 rounded-xl p-4">{lastReply}</p>
@@ -861,7 +872,10 @@ export function ElderShell() {
             include_tts: true,
             guardian_contacts: setup?.guardian_contacts ?? [],
             routine_now: {
-              recent_dialogue: transcript.slice(-10).map(m => m.role + ": " + m.text),
+              recent_dialogue: transcript
+                .filter(m => !/बातचीत की सेवा उपलब्ध नहीं|वेरिफाई नहीं कर पाई|सेवा से जवाब नहीं|जवाब नहीं मिल सका|माफ़ कीजिए, यह सवाल/.test(m.text))
+                .slice(-4)
+                .map(m => m.role + ": " + m.text),
               ...(speechPace ? { speech_pace: speechPace } : {}),
               ...(setup?.name ? { elder_name: setup.name } : {}),
               ...(setup?.medicines?.length
@@ -1227,6 +1241,14 @@ export function ElderShell() {
                 webSearchSuggestionHtml={webSearchSuggestionHtml}
                 showTranscript={showTranscript}
                 onToggleTranscript={() => setShowTranscript((v) => !v)}
+                onClearChat={() => {
+                  setTranscript([]);
+                  setLastWebSources([]);
+                  setWebSearchSuggestionHtml(null);
+                  setSttNotice(null);
+                  setLastReply("जी अम्मा जी, बताइए अब किस बारे में बात करें?");
+                  try { window.localStorage.removeItem(chatStorageKey); } catch { /* ignore */ }
+                }}
                 transcript={transcript}
                 onSendText={(txt) => void handleUtterance(txt)}
                 sttNotice={sttNotice}
