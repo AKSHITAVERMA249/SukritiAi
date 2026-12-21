@@ -655,6 +655,7 @@ export function ElderShell() {
 
   useEffect(() => {
     startRehearsal();
+    send("heartbeat", undefined, true);
   }, []);
 
   useEffect(() => {

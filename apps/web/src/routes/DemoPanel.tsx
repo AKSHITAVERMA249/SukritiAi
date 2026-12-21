@@ -1,13 +1,14 @@
 import { android } from "../lib/android";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { connectRoom, startRehearsal, room, send, useRoom } from "../lib/rehearsal";
+import { connectRoom, loadDemoDataset, startRehearsal, room, send, useRoom } from "../lib/rehearsal";
 import { isSupabaseConfigured } from "../lib/supabase";
 
 const scenarios = [
   ["due", "Start medicine alarm"], ["advance", "+10 min"], ["sos", "SOS"],
   ["symptom", "Emergency symptom"],
   ["low", "Low stock"], ["refill", "Restock +30"], ["signal", "Health question"],
+  ["heartbeat", "Phone ping (online)"], ["disconnect_phone", "Simulate offline (2h)"],
 ] as const;
 
 export function DemoPanel() {
@@ -48,6 +49,7 @@ export function DemoPanel() {
             onClick={() => send(kind)}>{label}</button>
         ))}
         <button className="p-3 border rounded-xl" onClick={() => send("privacy")}>{data.monitoring ? "Withdraw monitoring" : "Enable monitoring"}</button>
+        <button className="p-3 border-2 border-teal-700 bg-teal-50 text-teal-950 font-semibold rounded-xl" onClick={loadDemoDataset}>Load sample dataset</button>
         <button className="p-3 underline" onClick={() => send("reset")}>Reset demo</button>
       </section>
       <h2 className="text-xl font-bold">Event timeline</h2>

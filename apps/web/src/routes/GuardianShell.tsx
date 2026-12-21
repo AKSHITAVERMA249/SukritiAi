@@ -1,6 +1,6 @@
 import { MemoryPanel } from "./MemoryPanel";
 import { useSetup } from "../lib/demoProfile";
-import { send, useRoom } from "../lib/rehearsal";
+import { loadDemoDataset, reviewDoseObservation, send, useRoom, type DoseReviewStatus } from "../lib/rehearsal";
 import { useCallback, useEffect, useState } from "react";
 import { Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import {
@@ -16,6 +16,7 @@ import {
   fetchGuardianSnapshot,
   logPurchaseLive,
   subscribeGuardianRealtime,
+  type DeliveryReceipt,
   type GuardianLiveSnapshot
 } from "../lib/liveData";
 import { isSupabaseConfigured } from "../lib/supabase";
@@ -24,6 +25,100 @@ import { OnboardingWizard } from "./OnboardingWizard";
 
 const LIMITATION_NOTE =
   "Assistive check; look-alike pills may be missed. Camera evidence cannot guarantee that medicine was swallowed.";
+
+function formatIstTime(iso: string): string {
+  return new Date(iso).toLocaleTimeString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    hour: "numeric",
+    minute: "2-digit"
+  });
+}
+
+function formatAge(iso: string): string {
+  const mins = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins} min ago`;
+  const hrs = Math.floor(mins / 60);
+  const rem = mins % 60;
+  return rem > 0 ? `${hrs}h ${rem}m ago` : `${hrs}h ago`;
+}
+
+function phoneConnectionState(lastHeardAt: string | null | undefined): {
+  tone: "ok" | "warn" | "bad" | "unknown";
+  label: string;
+} {
+  if (!lastHeardAt) return { tone: "unknown", label: "Not yet reported" };
+  const mins = Math.max(0, (Date.now() - new Date(lastHeardAt).getTime()) / 60000);
+  if (mins <= 15) return { tone: "ok", label: "Connected · quiet is normal" };
+  if (mins <= 60) return { tone: "warn", label: "Delayed check-in" };
+  return { tone: "bad", label: "Disconnected · check phone or network" };
+}
+
+function ReceiptList({
+  receipts,
+  ackedBy
+}: {
+  receipts?: DeliveryReceipt[];
+  ackedBy: string | null;
+}) {
+  if (!receipts?.length) return null;
+  const responded = receipts.filter((r) => r.ackedAt);
+  const failed = receipts.filter((r) => r.status === "failed");
+  return (
+    <div className="mt-3 w-full rounded-lg border border-stone-200 bg-white/90 p-3 space-y-2 text-xs text-stone-800">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="font-semibold text-stone-900">Delivery receipts per contact</span>
+        <span className={`px-2 py-0.5 rounded-full font-semibold ${
+          ackedBy || responded.length > 0 ? "bg-emerald-100 text-emerald-900" : "bg-red-100 text-red-900"
+        }`}>
+          {ackedBy ? `Acknowledged by ${ackedBy}` : responded.length > 0 ? `Acknowledged by ${responded[0]!.contactName}` : "No one has responded yet"}
+        </span>
+      </div>
+      {failed.length > 0 && (
+        <p className="text-amber-900 bg-amber-50 border border-amber-200 rounded px-2 py-1">
+          {failed.length} failed {failed.length === 1 ? "delivery" : "deliveries"} — check fallback channel below.
+        </p>
+      )}
+      <ul className="divide-y divide-stone-100">
+        {receipts.map((r, i) => (
+          <li key={`${r.contactName}-${r.channel}-${i}`} className="py-1.5 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="font-medium text-stone-900">{r.contactName}</span>
+              {r.role && <span className="text-stone-500"> · {r.role}</span>}
+              <span className="ml-1.5 uppercase tracking-wide text-[10px] px-1.5 py-0.5 rounded bg-stone-100 text-stone-700">
+                {r.channel}
+              </span>
+              {r.error && <span className="block text-amber-800">{r.error}</span>}
+            </div>
+            <div className="flex items-center gap-2">
+              <span className={`px-2 py-0.5 rounded-full font-semibold ${
+                r.status === "delivered" ? "bg-emerald-100 text-emerald-900"
+                : r.status === "failed" ? "bg-red-100 text-red-900"
+                : r.status === "skipped" ? "bg-stone-200 text-stone-700"
+                : "bg-sky-100 text-sky-900"
+              }`}>
+                {r.status}
+              </span>
+              {r.ackedAt && (
+                <span className="px-2 py-0.5 rounded-full bg-teal-100 text-teal-900 font-semibold">
+                  acked {formatIstTime(r.ackedAt)}
+                </span>
+              )}
+              <span className="text-stone-500">{formatIstTime(r.at)} IST</span>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+const REVIEW_BADGE: Record<DoseReviewStatus, string> = {
+  confirmed: "bg-emerald-100 text-emerald-900",
+  uncertain: "bg-amber-100 text-amber-950",
+  incorrect: "bg-red-100 text-red-900",
+  pending: "bg-stone-200 text-stone-800"
+};
 
 function GuardianOverview({
   demo,
@@ -45,6 +140,7 @@ function GuardianOverview({
   ]);
   const [lang, setLang] = useState<"en" | "hi">("en");
   const [liveStatusMsg, setLiveStatusMsg] = useState<string | null>(null);
+  const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
 
 
   const hi = lang === "hi";
@@ -54,6 +150,8 @@ function GuardianOverview({
   const pending = Boolean(top);
   const unavailable = !demo && (!snapshot?.elderName || snapshot.error);
   const last = snapshot?.events[0];
+  const lastPhoneHeardAt = demo ? data.lastPhoneHeardAt : (snapshot?.lastPhoneHeardAt ?? null);
+  const phoneStatus = phoneConnectionState(lastPhoneHeardAt);
   const status = {
     S4: hi ? "आपात स्थिति" : "Emergency",
     S3: hi ? "तुरंत ध्यान दें" : "Urgent",
@@ -66,7 +164,8 @@ function GuardianOverview({
   const effectiveMemories =
     !demo
       ? (snapshot?.memories ?? []).map((m) => ({ id: m.id, fact: m.fact }))
-      : memories.map((fact, idx) => ({ id: `demo-${idx}`, fact }));
+      : (snapshot?.memories?.length ? snapshot.memories : memories.map((fact, idx) => ({ id: `demo-${idx}`, fact, confidence: 1 })))
+          .map((m) => ({ id: m.id, fact: m.fact }));
 
   const restock = evaluateRestock(
     {
@@ -131,6 +230,19 @@ function GuardianOverview({
         </button>
       </div>
 
+      {demo && data.observations.length === 0 && (
+        <div className="rounded-xl border border-teal-200 bg-teal-50 p-3 flex flex-wrap items-center justify-between gap-2 text-sm text-teal-950">
+          <span>Demo workspace is empty. Load realistic events, memories, phone status, SOS receipts, and a 3-medicine review slot.</span>
+          <button
+            type="button"
+            onClick={loadDemoDataset}
+            className="px-3 py-1.5 rounded-lg bg-teal-700 text-white text-xs font-semibold hover:bg-teal-800"
+          >
+            Load demo dataset
+          </button>
+        </div>
+      )}
+
       {snapshot?.error && (
         <p role="alert" className="text-xs rounded-lg bg-amber-50 border border-amber-300 text-amber-950 p-3">
           Some records could not be loaded. Check your connection and try again.
@@ -156,6 +268,14 @@ function GuardianOverview({
               : hi ? "कृपया हाल की गतिविधि जाँचें।" : "Check recent activity for the latest update."}
           </p>
           {top && <p>{new Date(top.created_at).toLocaleString("en-IN", {timeZone:"Asia/Kolkata"})} IST</p>}
+          {top?.receipts && top.receipts.length > 0 && (
+            <p className="mt-1 text-xs font-semibold">
+              {top.acked_by ? `Acknowledged by ${top.acked_by}` : "No one has responded yet"}
+              {top.receipts.some((r) => r.status === "failed")
+                ? ` · ${top.receipts.filter((r) => r.status === "failed").length} failed delivery (fallback sent)`
+                : ""}
+            </p>
+          )}
         </div>
         {canViewAlerts(currentRole) && (
           <Link className="rounded-xl bg-slate-900 text-white font-semibold p-4" to="/guardian/alerts">
@@ -163,18 +283,115 @@ function GuardianOverview({
           </Link>
         )}
       </section>
-      <div className="grid sm:grid-cols-2 gap-4">
+      <div className="grid sm:grid-cols-3 gap-4">
         <section className="rounded-xl border bg-white p-5">
           <h3 className="font-semibold text-stone-600">{hi ? "हाल की गतिविधि" : "Latest activity"}</h3>
-          <p className="mt-2 text-xl font-bold">{last ? last.type.replaceAll("_", " ") : hi ? "जानकारी उपलब्ध नहीं" : "No recorded activity"}</p>
-          {last && <p>{new Date(last.ts).toLocaleString("en-IN", {timeZone:"Asia/Kolkata"})} IST</p>}
+          <p className="mt-2 text-lg font-bold">{last ? last.type.replaceAll("_", " ") : hi ? "जानकारी उपलब्ध नहीं" : "No recorded activity"}</p>
+          {last && <p className="text-xs text-stone-600 mt-1">{new Date(last.ts).toLocaleString("en-IN", {timeZone:"Asia/Kolkata"})} IST</p>}
+        </section>
+        <section className="rounded-xl border bg-white p-5" aria-label="Elder phone connection status">
+          <h3 className="font-semibold text-stone-600">{hi ? "बुज़ुर्ग के फ़ोन की स्थिति" : "Elder's phone"}</h3>
+          <p className="mt-2 text-lg font-bold">
+            {lastPhoneHeardAt
+              ? `${hi ? "आख़िरी संपर्क" : "Last heard at"} ${formatIstTime(lastPhoneHeardAt)} IST`
+              : hi ? "संपर्क दर्ज नहीं" : "Not yet reported"}
+          </p>
+          <p className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+            <span className={`px-2 py-0.5 rounded-full font-semibold ${
+              phoneStatus.tone === "ok" ? "bg-emerald-100 text-emerald-900"
+              : phoneStatus.tone === "warn" ? "bg-amber-100 text-amber-950"
+              : phoneStatus.tone === "bad" ? "bg-red-100 text-red-900"
+              : "bg-stone-200 text-stone-700"
+            }`}>
+              {phoneStatus.label}
+            </span>
+            {lastPhoneHeardAt && <span className="text-stone-500">{formatAge(lastPhoneHeardAt)}</span>}
+          </p>
         </section>
         <section className="rounded-xl border bg-white p-5">
           <h3 className="font-semibold text-stone-600">{hi ? "दवाई का स्टॉक" : "Medicine stock"}</h3>
-          <p className="mt-2 text-xl font-bold">{demo ? (restock.needsRestockAlert ? "Refill needed" : "Stock replenished")
+          <p className="mt-2 text-lg font-bold">{demo ? (restock.needsRestockAlert ? "Refill needed" : "Stock replenished")
             : snapshot?.stock.length ? snapshot.stock.length + (hi ? " दवाइयाँ" : " medicines tracked") : hi ? "जानकारी उपलब्ध नहीं" : "No stock records"}</p>
         </section>
       </div>
+
+      {demo && data.observations.length > 0 && (
+        <section className="rounded-xl border border-stone-200 bg-white p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-semibold text-stone-900">Dose-level review (scheduled together)</h3>
+              <p className="text-xs text-stone-600">
+                Review each medicine independently when multiple doses share one slot. Every correction is logged with timestamp & history.
+              </p>
+            </div>
+          </div>
+          <div className="space-y-3">
+            {data.observations.map((obs) => (
+              <div key={obs.id} className="rounded-lg border border-stone-200 p-4 space-y-2.5">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <p className="font-semibold text-stone-900">
+                      {obs.medicineLabel} <span className="text-xs font-normal text-stone-500">· {obs.scheduledTime}</span>
+                    </p>
+                    <p className="text-xs text-stone-700 mt-0.5">{obs.cameraNote}</p>
+                    {obs.reviewedAt && obs.reviewedBy && (
+                      <p className="text-[11px] text-stone-500 mt-0.5">
+                        Last reviewed by {obs.reviewedBy} at {formatIstTime(obs.reviewedAt)} IST
+                      </p>
+                    )}
+                  </div>
+                  <span className={`text-xs px-2.5 py-0.5 rounded-full font-semibold ${REVIEW_BADGE[obs.reviewStatus]}`}>
+                    {obs.reviewStatus}
+                  </span>
+                </div>
+                {canViewAlerts(currentRole) && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <input
+                      type="text"
+                      aria-label={`Review note for ${obs.medicineLabel}`}
+                      placeholder="Optional note (e.g. called Amma)"
+                      value={reviewNotes[obs.id] ?? ""}
+                      onChange={(e) => setReviewNotes((prev) => ({ ...prev, [obs.id]: e.target.value }))}
+                      className="flex-1 min-w-[180px] rounded-lg border border-stone-300 px-2.5 py-1.5 text-xs"
+                    />
+                    {(["confirmed", "uncertain", "incorrect"] as const).map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => {
+                          const by = `${currentUser?.fullName ?? "Guardian"} (${currentRole ?? "guardian"})`;
+                          reviewDoseObservation(obs.id, st, by, reviewNotes[obs.id] ?? "");
+                          setReviewNotes((prev) => ({ ...prev, [obs.id]: "" }));
+                        }}
+                        className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border ${
+                          st === "confirmed" ? "border-emerald-700 text-emerald-900 hover:bg-emerald-50"
+                          : st === "uncertain" ? "border-amber-600 text-amber-950 hover:bg-amber-50"
+                          : "border-red-700 text-red-900 hover:bg-red-50"
+                        }`}
+                      >
+                        {st === "confirmed" ? "Confirm" : st === "uncertain" ? "Uncertain" : "Incorrect"}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <details className="text-xs text-stone-600">
+                  <summary className="cursor-pointer font-medium text-teal-900">
+                    History ({obs.history.length})
+                  </summary>
+                  <ul className="mt-1.5 space-y-1 pl-3 border-l-2 border-stone-200">
+                    {obs.history.map((h, idx) => (
+                      <li key={`${obs.id}-h-${idx}`}>
+                        <strong>{h.status}</strong> · {h.by} · {formatIstTime(h.at)} IST
+                        {h.note ? ` — ${h.note}` : ""}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {demo && <section className="rounded-xl bg-white border p-5 space-y-3">
         <h3 className="font-semibold">Medicine · {data.dose.replaceAll("_", " ")}</h3>
@@ -418,7 +635,7 @@ export function GuardianShell() {
                           key={a.id}
                           className="rounded-lg border border-red-200 bg-red-50 p-4 flex flex-wrap items-center justify-between gap-3"
                         >
-                          <div>
+                          <div className="flex-1 min-w-[200px]">
                             <p className="font-semibold text-red-900">
                               {a.severity} · {a.title} ({a.status})
                             </p>
@@ -435,6 +652,7 @@ export function GuardianShell() {
                               Ack / I&apos;m on it
                             </button>
                           )}
+                          <ReceiptList receipts={a.receipts} ackedBy={a.acked_by} />
                         </div>
                       ))
                     ) : (

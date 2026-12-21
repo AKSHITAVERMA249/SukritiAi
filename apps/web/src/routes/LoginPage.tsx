@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
+import { hasJournalEvents, loadDemoDataset } from "../lib/rehearsal";
 import { getSupabaseClient, isSupabaseConfigured } from "../lib/supabase";
 
 export function LoginPage() {
-  const { requestOtp, verifyOtp, members, switchDemoUser, refreshLiveMembership } = useAuth();
+  const { requestOtp, verifyOtp, members, switchDemoUser, enterDemoMode, refreshLiveMembership } = useAuth();
   const navigate = useNavigate();
   const liveMode = isSupabaseConfigured();
   const [contact, setContact] = useState(liveMode ? "" : "akshita@example.com");
@@ -12,6 +13,12 @@ export function LoginPage() {
   const [otpSent, setOtpSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+
+  const handleEnterDemo = () => {
+    if (!hasJournalEvents()) loadDemoDataset();
+    enterDemoMode();
+    navigate("/guardian");
+  };
 
   const handleRequestOtp = async (e: FormEvent) => {
     e.preventDefault();
@@ -22,7 +29,15 @@ export function LoginPage() {
       const { error: authError } = await client.auth.signInWithOtp({
         email: contact.trim().toLowerCase(), options: { shouldCreateUser: true }
       });
-      if (authError) { setError(authError.message); return; }
+      if (authError) {
+        const isRateLimit = /rate\s*limit/i.test(authError.message);
+        setError(
+          isRateLimit
+            ? "Email rate limit reached on Supabase Auth. For today's demo, click \"Continue in Demo Mode\" below — no email OTP required."
+            : authError.message
+        );
+        return;
+      }
       setOtpSent(true);
       setInfo("A one-time sign-in code has been sent to your email.");
       return;
@@ -116,12 +131,22 @@ export function LoginPage() {
           </p>
         )}
 
-        {!liveMode && (
-          <div className="pt-4 border-t border-stone-200 space-y-2">
-            <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">
-              Demo Quick Switch (DEMO=1)
-            </p>
-            <div className="flex flex-wrap gap-2">
+        <div className="pt-4 border-t border-stone-200 space-y-2.5">
+          <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">
+            Instant Demo Access (No Email OTP)
+          </p>
+          <button
+            type="button"
+            onClick={handleEnterDemo}
+            className="w-full min-h-[44px] rounded-lg border-2 border-teal-700 bg-teal-50 text-teal-900 font-semibold hover:bg-teal-100"
+          >
+            Continue in Demo Mode
+          </button>
+          <p className="text-xs text-stone-500">
+            Pre-fills fictional events, Saathi memories, phone heartbeat, SOS delivery receipts, and a 3-medicine review slot.
+          </p>
+          {!liveMode && (
+            <div className="flex flex-wrap gap-2 pt-1">
               {members.map((m) => (
                 <button
                   key={m.id}
@@ -136,8 +161,8 @@ export function LoginPage() {
                 </button>
               ))}
             </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
     </main>
   );

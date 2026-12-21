@@ -75,23 +75,24 @@ export async function estimateHummingPace(blob: Blob): Promise<number | undefine
       const maxLag = Math.min(Math.floor(sampleRate / 80), frame / 2);
       for (let lag = minLag; lag <= maxLag; lag += 2) {
         let corr = 0;
-        for (let i = 0; i < frame - lag; i += 8) corr += samples[offset + i] * samples[offset + i + lag];
+        for (let i = 0; i < frame - lag; i += 8) corr += (samples[offset + i] ?? 0) * (samples[offset + i + lag] ?? 0);
         if (corr > best) { best = corr; bestLag = lag; }
       }
       pitches.push(bestLag ? sampleRate / bestLag : 0);
     }
     const changes: number[] = [];
     for (let i = 1; i < pitches.length; i++) {
-      const prev = pitches[i - 1];
-      const next = pitches[i];
+      const prev = pitches[i - 1] ?? 0;
+      const next = pitches[i] ?? 0;
       if (prev > 0 && next > 0 && Math.abs(12 * Math.log2(next / prev)) > 2) {
         changes.push((i * hop) / sampleRate);
       }
     }
-    const intervals = changes.slice(1).map((time, i) => time - changes[i]).filter(x => x > 0.18 && x < 1.5);
+    const intervals = changes.slice(1).map((time, i) => time - (changes[i] ?? time)).filter(x => x > 0.18 && x < 1.5);
     if (intervals.length < 2) return undefined;
     intervals.sort((a, b) => a - b);
     const beat = intervals[Math.floor(intervals.length / 2)];
+    if (!beat) return undefined;
     return Math.max(0.82, Math.min(1.18, 1.04 * 0.48 / beat));
   } catch {
     return undefined;

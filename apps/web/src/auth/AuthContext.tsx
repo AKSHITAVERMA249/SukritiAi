@@ -109,6 +109,7 @@ export interface AuthContextValue {
   requestOtp: (emailOrPhone: string) => { sent: boolean; demoCode: string };
   verifyOtp: (emailOrPhone: string, code: string) => { ok: boolean; error?: string };
   switchDemoUser: (userId: string) => void;
+  enterDemoMode: () => void;
   signOutGuardian: () => void;
   inviteMember: (input: InviteMemberInput) => { ok: boolean; error?: string };
   updateMemberRole: (
@@ -140,7 +141,11 @@ export function AuthProvider({
   persist = true
 }: AuthProviderProps) {
   const supabase = getSupabaseClient();
-  const liveMode = Boolean(supabase);
+  const [demoOverride, setDemoOverride] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    try { return Boolean(window.localStorage.getItem("sukriti.rehearsing")); } catch { return false; }
+  });
+  const liveMode = Boolean(supabase) && !demoOverride;
   const [state, setState] = useState<StoredAuthState>(() => {
     const fallback = makeInitialState(clock);
     if (persist && typeof window !== "undefined") {
@@ -185,6 +190,24 @@ export function AuthProvider({
     try { return JSON.parse(localStorage.getItem("sukriti.paired_device.v1") ?? "null") as DeviceSessionRecord | null; }
     catch { return null; }
   });
+
+  useEffect(() => {
+    const onRehearsal = () => {
+      try {
+        const active = Boolean(window.localStorage.getItem("sukriti.rehearsing"));
+        setDemoOverride(active);
+        if (active) setAuthReady(true);
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener("rehearsal", onRehearsal);
+    window.addEventListener("storage", onRehearsal);
+    return () => {
+      window.removeEventListener("rehearsal", onRehearsal);
+      window.removeEventListener("storage", onRehearsal);
+    };
+  }, []);
 
   const refreshLiveMembership = useCallback(async () => {
     if (!supabase) return;
@@ -358,7 +381,20 @@ export function AuthProvider({
     [commit]
   );
 
+  const enterDemoMode = useCallback(() => {
+    try { window.localStorage.setItem("sukriti.rehearsing", "yes"); } catch { /* ignore */ }
+    setDemoOverride(true);
+    setAuthReady(true);
+    window.dispatchEvent(new Event("rehearsal"));
+    commit((prev) => ({
+      ...prev,
+      currentUserId: prev.members[0]?.userId ?? "user-owner"
+    }));
+  }, [commit]);
+
   const signOutGuardian = useCallback(() => {
+    try { window.localStorage.removeItem("sukriti.rehearsing"); } catch { /* ignore */ }
+    setDemoOverride(false);
     if (supabase) {
       void supabase.auth.signOut();
       return;
@@ -577,6 +613,7 @@ export function AuthProvider({
     requestOtp,
     verifyOtp,
     switchDemoUser,
+    enterDemoMode,
     signOutGuardian,
     inviteMember,
     updateMemberRole,

@@ -56,7 +56,7 @@ const LABELS = {
 } as const;
 
 export function OnboardingWizard({ persist = true, initial, onPrivateSave }: { persist?: boolean; initial?: OnboardingDraft | undefined; onPrivateSave?:(draft:OnboardingDraft)=>void }) {
-  const { elderId, refreshLiveMembership } = useAuth();
+  const { elderId, liveMode, refreshLiveMembership } = useAuth();
   const [lang, setLang] = useState<"en" | "hi">("en");
   const t = LABELS[lang];
 
@@ -112,7 +112,7 @@ export function OnboardingWizard({ persist = true, initial, onPrivateSave }: { p
         onPrivateSave(completed);
         return;
       }
-      if (isSupabaseConfigured()) {
+      if (liveMode && isSupabaseConfigured()) {
         const client = getSupabaseClient();
         if (!client) throw new Error("Live database is not available.");
         const { data: { user } } = await client.auth.getUser();
@@ -171,6 +171,17 @@ export function OnboardingWizard({ persist = true, initial, onPrivateSave }: { p
         <div className="flex items-center gap-2">
           <button
             type="button"
+            onClick={() => {
+              const sample = createDefaultOnboardingDraft();
+              setDraft({ ...sample, currentStep: draft.currentStep });
+              setError(null);
+            }}
+            className="px-3 py-1.5 rounded-lg border border-teal-700 bg-teal-50 text-teal-900 text-xs font-semibold hover:bg-teal-100"
+          >
+            Fill sample data
+          </button>
+          <button
+            type="button"
             onClick={() => setLang((prev) => (prev === "en" ? "hi" : "en"))}
             className="px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-sm font-medium hover:bg-stone-50"
           >
@@ -211,9 +222,14 @@ export function OnboardingWizard({ persist = true, initial, onPrivateSave }: { p
         </p>
       )}
       {completionMessage && (
-        <p className="rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 p-3 text-sm">
-          {completionMessage} <a className="underline" href="/guardian/memory">Save to private care memory</a>
-        </p>
+        <div className="rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 p-3 text-sm space-y-2">
+          <p>{completionMessage}</p>
+          <div className="flex flex-wrap gap-3 text-xs font-semibold">
+            <a className="underline" href="/guardian">Open Guardian Dashboard →</a>
+            <a className="underline" href="/elder">Open Elder App →</a>
+            <a className="underline" href="/guardian/memory">Save to private care memory</a>
+          </div>
+        </div>
       )}
       {pairUrl && (
         <section className="rounded-xl border border-teal-300 bg-teal-50 p-4 space-y-2">

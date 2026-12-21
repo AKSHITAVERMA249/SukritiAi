@@ -1,5 +1,16 @@
 import { getSupabaseClient } from "./supabase";
 
+export interface DeliveryReceipt {
+  contactName: string;
+  relation?: string;
+  role?: "owner" | "secondary" | "viewer";
+  channel: "push" | "whatsapp" | "sms" | "call";
+  status: "delivered" | "sent" | "failed" | "pending" | "skipped";
+  at: string;
+  error?: string;
+  ackedAt?: string;
+}
+
 export interface LiveAlertRow {
   id: string;
   severity: "S1" | "S2" | "S3" | "S4";
@@ -8,6 +19,7 @@ export interface LiveAlertRow {
   summary_en: string | null;
   acked_by: string | null;
   created_at: string;
+  receipts?: DeliveryReceipt[];
 }
 
 export interface LiveStockRow {
@@ -37,6 +49,8 @@ export interface GuardianLiveSnapshot {
   stock: LiveStockRow[];
   memories: LiveMemoryRow[];
   events: LiveEventRow[];
+  lastPhoneHeardAt?: string | null;
+  lastPhoneLabel?: string | null;
   error: string | null;
 }
 
@@ -55,7 +69,7 @@ export async function fetchGuardianSnapshot(elderId: string): Promise<GuardianLi
   }
 
   try {
-    const [elderRes, alertsRes, stockRes, memRes, eventsRes] = await Promise.all([
+    const [elderRes, alertsRes, stockRes, memRes, eventsRes, deviceRes, stepsRes] = await Promise.all([
       client.from("elders").select("display_name").eq("id", elderId).maybeSingle(),
       client
         .from("alerts")
@@ -78,19 +92,61 @@ export async function fetchGuardianSnapshot(elderId: string): Promise<GuardianLi
         .select("id, type, severity, ts")
         .eq("elder_id", elderId)
         .order("ts", { ascending: false })
-        .limit(10)
+        .limit(10),
+      client
+        .from("device_sessions")
+        .select("device_label, last_synced_at")
+        .eq("elder_id", elderId)
+        .is("revoked_at", null)
+        .order("last_synced_at", { ascending: false, nullsFirst: false })
+        .limit(1),
+      client
+        .from("escalation_steps")
+        .select("channel, status, target_user_id, ts, escalations(alert_id)")
+        .eq("elder_id", elderId)
+        .order("ts", { ascending: true })
+        .limit(50)
     ]);
 
     const firstErr =
       elderRes.error ?? alertsRes.error ?? stockRes.error ?? memRes.error ?? eventsRes.error;
+    const deviceRow = ((deviceRes.data as Array<{ device_label?: string | null; last_synced_at?: string | null }> | null) ?? [])[0];
+    const stepRows = (stepsRes.data as Array<{
+      channel?: string | null;
+      status?: string | null;
+      target_user_id?: string | null;
+      ts?: string | null;
+      escalations?: { alert_id?: string | null } | null;
+    }> | null) ?? [];
+    const receiptsByAlert = new Map<string, DeliveryReceipt[]>();
+    for (const s of stepRows) {
+      const aid = s.escalations?.alert_id;
+      if (!aid || !s.ts) continue;
+      const list = receiptsByAlert.get(aid) ?? [];
+      const ch = s.channel === "whatsapp" || s.channel === "sms" || s.channel === "call" ? s.channel : "push";
+      const st = s.status === "delivered" || s.status === "failed" || s.status === "pending" || s.status === "skipped" ? s.status : "sent";
+      list.push({
+        contactName: s.target_user_id ? `Guardian ${s.target_user_id.slice(0, 6)}` : "Family contact",
+        channel: ch,
+        status: st,
+        at: s.ts
+      });
+      receiptsByAlert.set(aid, list);
+    }
+    const alerts = ((alertsRes.data as LiveAlertRow[] | null) ?? []).map((a) => {
+      const r = receiptsByAlert.get(a.id);
+      return r?.length ? { ...a, receipts: r } : a;
+    });
 
     return {
       connected: true,
       elderName: (elderRes.data as { display_name?: string } | null)?.display_name ?? null,
-      alerts: (alertsRes.data as LiveAlertRow[] | null) ?? [],
+      alerts,
       stock: (stockRes.data as LiveStockRow[] | null) ?? [],
       memories: (memRes.data as LiveMemoryRow[] | null) ?? [],
       events: (eventsRes.data as LiveEventRow[] | null) ?? [],
+      lastPhoneHeardAt: deviceRow?.last_synced_at ?? null,
+      lastPhoneLabel: deviceRow?.device_label ?? null,
       error: firstErr ? firstErr.message : null
     };
   } catch (err) {
