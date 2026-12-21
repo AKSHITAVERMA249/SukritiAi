@@ -360,6 +360,8 @@ function ElderReminderScreen({
 
 function ElderConversationScreen({
   lastReply,
+  webSources,
+  webSearchSuggestionHtml,
   showTranscript,
   onToggleTranscript,
   transcript,
@@ -367,6 +369,8 @@ function ElderConversationScreen({
   sttNotice
 }: {
   lastReply: string;
+  webSources: Array<{title:string;url:string}>;
+  webSearchSuggestionHtml: string | null;
   showTranscript: boolean;
   onToggleTranscript: () => void;
   transcript: Array<{ role: "elder" | "saathi"; text: string }>;
@@ -389,6 +393,29 @@ function ElderConversationScreen({
         </div>
 
         <p className="text-xl text-stone-900 bg-amber-50 rounded-xl p-4">{lastReply}</p>
+
+        {webSources.length > 0 && (
+          <div className="rounded-xl border border-stone-300 bg-white p-3">
+            <p className="font-bold text-stone-800">जानकारी के स्रोत</p>
+            <ul className="list-disc pl-6 text-base">
+              {webSources.map((source, i) => (
+                <li key={source.url || i}>
+                  <a href={source.url} target="_blank" rel="noopener noreferrer" className="text-teal-900 underline">
+                    {source.title || source.url}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {webSearchSuggestionHtml && (
+          <iframe
+            title="Google Search suggestion"
+            sandbox="allow-popups"
+            srcDoc={webSearchSuggestionHtml}
+            className="w-full min-h-14 border-0"
+          />
+        )}
 
         {sttNotice && (
           <p role="status" className="text-base text-amber-950 bg-amber-100 rounded-xl p-3">
@@ -480,6 +507,8 @@ export function ElderShell() {
   const [sttNotice, setSttNotice] = useState<string | null>(null);
   const [showTranscript, setShowTranscript] = useState(true);
   const [lastReply, setLastReply] = useState("अरे नमस्ते अम्मा जी! मैं सुकृति हूँ। बताइए, आज क्या बात करें?");
+  const [lastWebSources, setLastWebSources] = useState<Array<{title:string;url:string}>>([]);
+  const [webSearchSuggestionHtml, setWebSearchSuggestionHtml] = useState<string | null>(null);
   const chatStorageKey = `sukriti.chat.${elderId}`;
   const [transcript, setTranscript] = useState<Array<{ role: "elder" | "saathi"; text: string }>>(() => {
     if (typeof window === "undefined") return [];
@@ -849,10 +878,14 @@ export function ElderShell() {
             routine_now?: {
               emergency_alert?: { database?: string; delivery?: string; contacts?: number };
               tts?: { audio_base64?: string; mime_type?: string; provider?: string };
+              web_sources?: Array<{title:string;url:string}>;
+              web_search_suggestion_html?: string;
             };
           };
           replyText = (data.reply_text ?? "").trim();
           inlineTts = data.routine_now?.tts;
+          setLastWebSources(data.routine_now?.web_sources ?? []);
+          setWebSearchSuggestionHtml(data.routine_now?.web_search_suggestion_html ?? null);
           if (data.interrupted_by_safety && data.safety_verdict?.severity === "S4") {
             send("symptom",undefined,true);
             setSosSent(true);
@@ -1190,6 +1223,8 @@ export function ElderShell() {
             element={
               <ElderConversationScreen
                 lastReply={lastReply}
+                webSources={lastWebSources}
+                webSearchSuggestionHtml={webSearchSuggestionHtml}
                 showTranscript={showTranscript}
                 onToggleTranscript={() => setShowTranscript((v) => !v)}
                 transcript={transcript}

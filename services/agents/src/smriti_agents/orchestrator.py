@@ -33,6 +33,7 @@ from smriti_agents.state import (
     SeverityOrNone,
     TriggerType,
 )
+from smriti_agents.web_search import WebSearchTool, should_search_web
 
 PROMPTS_DIR = Path(__file__).resolve().parents[2] / "prompts"
 _TRIAGE_Q1 = "पहला सुरक्षा सवाल: क्या अभी सीने में दर्द है या साँस लेने में दिक्कत है? हाँ या नहीं कहें।"
@@ -175,9 +176,15 @@ def _triage_turn(text: str, history: list[dict[str, str]], category: str) -> tup
 
 
 class Orchestrator:
-    def __init__(self, llm: LLMAdapter, clock: Clock | None = None) -> None:
+    def __init__(
+        self,
+        llm: LLMAdapter,
+        clock: Clock | None = None,
+        web_search: WebSearchTool | None = None,
+    ) -> None:
         self._llm = llm
         self._clock = clock or SystemClock()
+        self._web_search = web_search
         self._router_prompt = load_prompt("router")
         self._saathi_prompt = load_prompt("saathi")
         self._safety_prompt = load_prompt("safety")
@@ -261,9 +268,30 @@ class Orchestrator:
                 state.routine_now["bhajan_source_url"] = source_url
                 return "ज़रूर अम्मा जी, यह पाठ हिंदी विकिस्रोत से है।\n\n" + lyrics
             return "मुझे अभी इस भजन का पाठ नहीं मिला। आप भजन का नाम एक बार फिर बताएँगी?"
+        if state.trigger == "elder_utterance" and should_search_web(state.text):
+            if self._web_search:
+                _enforce_tool_allowlist("saathi", "web_search", state.tool_calls_used)
+                state.tool_calls_used += 1
+                try:
+                    answer, sources, search_html = await self._web_search.web_search(
+                        state.text, state.locale
+                    )
+                    state.routine_now["web_sources"] = sources
+                    if search_html:
+                        state.routine_now["web_search_suggestion_html"] = search_html
+                    source_names = [item["title"] for item in sources if item.get("title")]
+                    if source_names:
+                        answer += "\n\nजानकारी के स्रोत: " + ", ".join(source_names)
+                    return answer
+                except (TimeoutError, ValueError, RuntimeError):
+                    state.routine_now["web_search_unavailable"] = True
+            else:
+                state.routine_now["web_search_unavailable"] = True
         # Only the current utterance drives safety classification and routing.
         history = _parse_recent_dialogue(state.routine_now.get("recent_dialogue"))
         extra: dict[str, object] = {}
+        if state.routine_now.get("web_search_unavailable"):
+            extra["web_search_unavailable"] = True
         elder_name = state.routine_now.get("elder_name")
         if isinstance(elder_name, str) and elder_name.strip():
             extra["elder_name"] = elder_name.strip()[:60]

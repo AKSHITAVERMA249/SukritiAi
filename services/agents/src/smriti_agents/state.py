@@ -35,7 +35,7 @@ SEVERITY_RANK: dict[SeverityOrNone, int] = {
 
 # Strict allow-listed tools per agent (SPEC R-11.4)
 AGENT_TOOL_ALLOWLIST: dict[AgentName, frozenset[str]] = {
-    "saathi": frozenset({"read_memory", "read_routine", "tts_speak"}),
+    "saathi": frozenset({"read_memory", "read_routine", "web_search", "tts_speak"}),
     "health": frozenset({"read_routine", "read_reminder", "log_checkin", "handoff"}),
     "verification": frozenset({"verify_medicine", "emit_alert", "log_intake"}),
     "restock": frozenset({"read_stock", "emit_alert", "log_purchase"}),

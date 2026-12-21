@@ -37,6 +37,7 @@ from smriti_agents.escalation import (
 from smriti_agents.orchestrator import Orchestrator
 from smriti_agents.recall import DeviceMemory, event_id
 from smriti_agents.state import EventRecord, GraphState, Locale, TriggerType
+from smriti_agents.web_search import WebSearchTool
 
 
 class OrchestrateRequest(BaseModel):
@@ -161,7 +162,8 @@ def create_app(
     cfg = settings or Settings()
     clk = clock or SystemClock()
     language_model = llm or build_llm_adapter(cfg)
-    orchestrator = Orchestrator(llm=language_model, clock=clk)
+    web_search = WebSearchTool(cfg.llm_api_key, cfg.llm_model) if cfg.llm_api_key else None
+    orchestrator = Orchestrator(llm=language_model, clock=clk, web_search=web_search)
     voice = stt_tts or build_stt_tts_adapter(cfg)
     escalation = EscalationExecutor(
         push=push or build_push_adapter(cfg),
@@ -207,6 +209,7 @@ def create_app(
                 "stt_tts": cfg.adapter_stt_tts,
                 "messaging": cfg.adapter_messaging,
                 "push": cfg.adapter_push,
+                "web_search": "google-grounding" if web_search else "unconfigured",
             },
         }
 
