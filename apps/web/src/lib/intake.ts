@@ -53,28 +53,37 @@ export async function observe(video: HTMLVideoElement, signal: AbortSignal) {
 }
 
 let prompt: HTMLAudioElement | undefined;
-let spoken: SpeechSynthesisUtterance | undefined;
+let speechAudio: HTMLAudioElement | undefined;
+let speechRequest: AbortController | undefined;
 let currentSpeech = "";
 export function guide(name?: string) {
   prompt?.pause();
-  if (typeof window !== "undefined" && "speechSynthesis" in window) {
-    window.speechSynthesis.cancel();
-    spoken = undefined;
-  }
+  speechRequest?.abort();
+  speechAudio?.pause();
   currentSpeech = "";
   if (!name) return;
-  prompt = new Audio("/guide/"+name+".wav");
+  prompt = new Audio("/guide/"+name+".mp3");
   void prompt.play()?.catch(() => {});
 }
 
 export function speakGuide(text: string) {
   prompt?.pause();
-  if (!(typeof window !== "undefined" && "speechSynthesis" in window)) return;
   if (currentSpeech === text) return;
   currentSpeech = text;
-  window.speechSynthesis.cancel();
-  spoken = new SpeechSynthesisUtterance(text);
-  spoken.lang = "hi-IN";
-  spoken.rate = 0.9;
-  window.speechSynthesis.speak(spoken);
+  speechRequest?.abort();
+  speechAudio?.pause();
+  const base = (import.meta.env.VITE_AGENTS_BASE_URL as string | undefined)?.trim() ||
+    (import.meta.env.PROD ? "/api" : "http://127.0.0.1:8000");
+  const controller = new AbortController();
+  speechRequest = controller;
+  void fetch(`${base.replace(/\/+$/, "")}/tts`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    signal: controller.signal, body: JSON.stringify({ text, locale: "hi" })
+  }).then(async response => {
+    if (!response.ok) return;
+    const result = await response.json() as { audio_base64?: string; mime_type?: string; provider?: string };
+    if (controller.signal.aborted || result.provider !== "sarvam" || !result.audio_base64) return;
+    speechAudio = new Audio(`data:${result.mime_type ?? "audio/mpeg"};base64,${result.audio_base64}`);
+    await speechAudio.play();
+  }).catch(() => {});
 }

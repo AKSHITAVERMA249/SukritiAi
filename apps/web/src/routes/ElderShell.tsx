@@ -121,23 +121,8 @@ async function playSarvamTts(text: string): Promise<boolean> {
 }
 
 function speakReply(text: string): void {
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-  try {
-    stopActiveSpeech();
-    const voices = window.speechSynthesis.getVoices?.() ?? [];
-    const malePattern = /male|hemant|prabhat|madhur|ravi|arjun|shubh|\bman\b|\bguy\b|david|mark|alex|daniel|george/i;
-    const femalePattern = /female|kalpana|swara|heera|lekha|aditi|neerja|kajal|ananya|isha|priya|ritu|aarti/i;
-    const femaleHi = voices.find(v => /hi/i.test(v.lang) && femalePattern.test(v.name) && !malePattern.test(v.name));
-    if (!femaleHi) return;
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.voice = femaleHi;
-    utter.lang = "hi-IN";
-    utter.rate = 1.0;
-    utter.pitch = 1.1;
-    window.speechSynthesis.speak(utter);
-  } catch {
-    // Ignore TTS errors on restricted browsers
-  }
+  // Keep fallback replies on the same Sarvam Ritu voice as normal replies.
+  void playSarvamTts(text);
 }
 
 /** Synthesizes a loud two-tone medicine alarm chime via Web Audio API (works offline, zero MP3 needed). */
