@@ -1,5 +1,5 @@
 import { android } from "../lib/android";
-import { guide, observe } from "../lib/intake";
+import { guide, observe, speakGuide } from "../lib/intake";
 import { useSetup } from "../lib/demoProfile";
 import { useEffect, useRef, useState } from "react";
 import { forgetFace, hasFace, scanFace } from "../lib/faceCheck";
@@ -10,9 +10,11 @@ interface CameraProps {
   onClose: () => void;
   label: string;
   doseId: string;
+  step: number;
+  total: number;
 }
 
-export function CameraPreview({ onClose, label, doseId }: CameraProps) {
+export function CameraPreview({ onClose, label, doseId, step, total }: CameraProps) {
   const video = useRef<HTMLVideoElement>(null);
   const task = useRef<AbortController | null>(null);
   const setup = useSetup();
@@ -68,7 +70,9 @@ export function CameraPreview({ onClose, label, doseId }: CameraProps) {
         }
         video.current.srcObject = stream;
         setMessage(front ? "कैमरा चालू है • चेहरा दिखाएँ" : "कैमरा चालू है • दवाई का नाम और मात्रा दिखाएँ");
-        guide(phase === "observe" ? "observe" : front ? "face" : "pack");
+        speakGuide(front
+          ? `दवाई ${step}, कुल ${total} में से। अब अपना चेहरा कैमरे के सामने रखें।`
+          : `दवाई ${step}, कुल ${total} में से। ${label} का नाम और मात्रा कैमरे में दिखाएँ।`);
         setReady(true);
       } catch {
         if (!stopped) setMessage("कैमरा नहीं खुला। परिवार से पुष्टि करें।");
@@ -88,14 +92,17 @@ export function CameraPreview({ onClose, label, doseId }: CameraProps) {
       task.current = controller;
       setMessage("कैमरा पूरी जाँच कर रहा है • चेहरा और हाथ सामने रखें।");
       setResult("जाँच के बाद हाँ या नहीं अपने आप दिखेगा…");
+      speakGuide(`${label} का डिब्बा मिल गया। अब अम्मा, अपना चेहरा और हाथ कैमरे में रखें। मैं लेने की हरकत देखूँगी।`);
       const finish = (seen:boolean) => {
         if (controller.signal.aborted) return;
         send(seen ? "motion_seen" : "motion_unclear",doseId);
         if (seen) {
+          speakGuide("हाथ मुँह तक जाने की हरकत दिखी। अब मैं आपसे बोलकर पुष्टि करूँगी।");
           onClose();
           android?.requestReport(doseId);
         } else {
           setResult("हरकत साफ़ नहीं दिखी। कैमरा चालू है—आराम से फिर कोशिश करें।");
+          speakGuide("हरकत साफ़ नहीं दिखी। आराम से बैठकर हाथ और चेहरा कैमरे में रखें, फिर कोशिश करते हैं।");
           window.setTimeout(() => setObserveAttempt(value => value + 1), 1800);
         }
       };
@@ -123,8 +130,12 @@ export function CameraPreview({ onClose, label, doseId }: CameraProps) {
     try {
       if (front) {
         if (!allowFace) return;
+        let previous = "";
         const decision = await scanFace(video.current,!enrolled, instruction => {
           setResult(instruction);
+          if (instruction === previous) return;
+          previous = instruction;
+          speakGuide("चेहरा कैमरे के सामने स्थिर रखें।");
         },signal);
         if (signal.aborted) return;
         if (decision === "enrolled") {
@@ -143,6 +154,7 @@ export function CameraPreview({ onClose, label, doseId }: CameraProps) {
           setResult(decision === "face_same" ? "चेहरा मिला • Face matched" : "चेहरा नहीं मिला • Check with family");
         }
       } else {
+        speakGuide(`${label} का लेबल पढ़ रही हूँ। इसे स्थिर रखिए।`);
         const check = await readPackage(video.current,label,signal,setup?.medicines.map(m => m.label));
         if (signal.aborted) return;
         send(check.result,doseId);
@@ -185,6 +197,7 @@ export function CameraPreview({ onClose, label, doseId }: CameraProps) {
   return (
     <div className="space-y-3 text-lg">
       <p role="status" className="font-bold">{message}</p>
+      <p className="text-base font-semibold text-teal-900">दवाई {step} / {total} · {label}</p>
       <video autoPlay muted playsInline ref={video}
         className={`w-full max-h-[33vh] rounded-xl bg-stone-900 ${front ? "-scale-x-100" : ""}`} />
       <p aria-live="polite" className="font-bold text-teal-950">{result}</p>

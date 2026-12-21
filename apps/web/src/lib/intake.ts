@@ -53,9 +53,28 @@ export async function observe(video: HTMLVideoElement, signal: AbortSignal) {
 }
 
 let prompt: HTMLAudioElement | undefined;
+let spoken: SpeechSynthesisUtterance | undefined;
+let currentSpeech = "";
 export function guide(name?: string) {
   prompt?.pause();
+  if (typeof window !== "undefined" && "speechSynthesis" in window) {
+    window.speechSynthesis.cancel();
+    spoken = undefined;
+  }
+  currentSpeech = "";
   if (!name) return;
   prompt = new Audio("/guide/"+name+".wav");
   void prompt.play()?.catch(() => {});
+}
+
+export function speakGuide(text: string) {
+  prompt?.pause();
+  if (!(typeof window !== "undefined" && "speechSynthesis" in window)) return;
+  if (currentSpeech === text) return;
+  currentSpeech = text;
+  window.speechSynthesis.cancel();
+  spoken = new SpeechSynthesisUtterance(text);
+  spoken.lang = "hi-IN";
+  spoken.rate = 0.9;
+  window.speechSynthesis.speak(spoken);
 }

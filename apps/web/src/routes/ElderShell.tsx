@@ -324,7 +324,7 @@ function ElderReminderScreen({
         <p className="text-lg font-semibold text-amber-900">दवाई {step} / {total}</p>
         <h2 className="text-3xl font-bold break-words">{label}</h2>
         {alreadyRecorded ? <p className="text-xl font-bold text-teal-900">दवाई दर्ज हो गई है।</p>
-          : camera ? <CameraPreview key={data.due} doseId={data.due} label={label} onClose={closeCamera} />
+          : camera ? <CameraPreview key={data.due} doseId={data.due} label={label} step={step} total={total} onClose={closeCamera} />
           : cameraVerifiedYes ? (
             <div role="status" className="rounded-2xl bg-emerald-50 border-2 border-emerald-700 p-5 space-y-2">
               <p className="text-2xl font-extrabold text-emerald-900">हाँ (Yes) • कैमरा वेरिफिकेशन पूरा हुआ</p>
@@ -575,9 +575,11 @@ export function ElderShell() {
   }, [data.dueAt, data.minutes, data.dose]);
   const [camera, setCamera] = useState(false);
   useEffect(() => {
-    android?.medicine(camera || Boolean(data.ring));
+    // Keep Saathi's hands-free mic available during camera guidance; only pause
+    // it while the alarm itself is ringing to prevent its prompt from echoing.
+    android?.medicine(Boolean(data.ring));
     return () => android?.medicine(false);
-  },[camera,data.ring]);
+  },[data.ring]);
   const closeCamera = useCallback(() => setCamera(false), []);
   useEffect(() => {
     if (location.pathname.replace(/\/$/, "") !== "/elder/reminder") closeCamera();
@@ -642,6 +644,7 @@ export function ElderShell() {
         !data.due || autoAdvancedDose.current === data.due) return;
     autoAdvancedDose.current = data.due;
     const next = medicineIndex + 1;
+    speakReply(`${activeMedicines[medicineIndex]} की जाँच हो गई। अब दवाई ${next + 1}, कुल ${activeMedicines.length} में से: ${activeMedicines[next]}.`);
     window.setTimeout(() => {
       setMedicineIndex(next);
       send("due", activeMedicines[next]);
