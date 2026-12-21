@@ -72,11 +72,14 @@ jobs:
           TAG: ${{ github.ref_name }}
           APK: apps/web/android/app/build/Sukriti-Saathi-test.apk
         run: |
+          VERSION="${TAG#android-}"
+          RELEASE_APK="apps/web/android/app/build/Sukriti-Saathi-${VERSION}.apk"
+          cp "$APK" "$RELEASE_APK"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$APK" --clobber
+            gh release upload "$TAG" "$RELEASE_APK" --clobber
           else
-            gh release create "$TAG" "$APK" \
+            gh release create "$TAG" "$RELEASE_APK" \
               --prerelease \
-              --title "Sukriti AI ${TAG#android-}" \
+              --title "Sukriti AI ${VERSION}" \
               --generate-notes
           fi
